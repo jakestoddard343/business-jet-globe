@@ -14,6 +14,20 @@ on the ground.
 
 Flight data: [adsb.lol](https://adsb.lol), licensed ODbL. Photos: planespotters.net.
 
+## Owner and route
+
+The details panel shows, for the selected jet:
+
+- **From**: the published route's origin when adsb.lol has one, else the airport where the
+  current leg began (`api/flight.js` reads the day's trace and picks the nearest
+  jet-capable airport from `api/_data/airports.json`, built from OurAirports by
+  `scripts/build_airports.py`).
+- **To**: only from a published route. Business jets don't broadcast a destination.
+- **Registered owner**: US-registered jets only, from `data/owners/`, which
+  `.github/workflows/owners.yml` rebuilds weekly from the FAA registry. People registered as
+  individuals show as "Private owner", and jets on the FAA's LADD list or using a privacy
+  address show "Withheld at the owner's request".
+
 ## Run locally
 
 The live feed goes through the relay functions in `api/`, so run it with the Vercel CLI:

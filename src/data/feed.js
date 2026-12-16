@@ -226,6 +226,8 @@ export function normalize(raw, serverNowMs = Date.now()) {
     // Extras beyond the contract, for the details panel.
     description: raw.desc ?? null,
     emergency: raw.emergency && raw.emergency !== 'none' ? raw.emergency : null,
+    // Owner asked not to be tracked publicly (FAA LADD, or a privacy ICAO address): the UI hides the owner.
+    private: Boolean(Number(raw.dbFlags) & (8 | 4)) || String(raw.hex).startsWith('~'),
     route: null,  // { number, airlineCode, airports: [{icao, iata, name, city, country, lat, lon}, ...] }
   };
 }
@@ -345,7 +347,7 @@ function createDemoFeed(store, config) {
       altFt: 18000 + Math.round(Math.random() * 20000), gsKt: 380 + Math.round(Math.random() * 90),
       track: Math.random() * 360, vrateFpm: 0, onGround: false, squawk: null,
       operator: 'Demo data', origin: null, destination: null, seenAt: Date.now(), trail: [],
-      description: null, emergency: null, route: null,
+      description: null, emergency: null, route: null, private: false,
     };
   });
 
