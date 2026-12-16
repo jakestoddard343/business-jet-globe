@@ -45,8 +45,10 @@ export async function GET(request) {
 
   let list;
   try {
-    const res = await fetch(`https://api.adsb.lol/v2/type/${JET_TYPE_CODES.join(',')}`,
-      { headers: UA, signal: AbortSignal.timeout(8000) });
+    // adsb.lol sometimes takes a while to answer for all types at once: retry once.
+    const url = `https://api.adsb.lol/v2/type/${JET_TYPE_CODES.join(',')}`;
+    const get = () => fetch(url, { headers: UA, signal: AbortSignal.timeout(9000) });
+    const res = await get().catch(() => get());
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     list = (await res.json()).ac ?? [];
   } catch (err) {
