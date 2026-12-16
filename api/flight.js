@@ -2,7 +2,9 @@
 //
 //   GET /api/flight?hex=a1b2c3
 //   → { hex, departure: { code, iata, name, city, country, lat, lon, distanceKm, departedAt } | null,
-//            arrival: { code, iata, name, city, country, lat, lon, distanceKm, guessed: true } | null }
+//            destinations: [{ code, iata, name, city, country, lat, lon, distanceKm,
+//                             p, pAirport, nearby }],  // % for the area, % for this airport
+//            arrival: destinations[0] + { guessed: true } | null }
 //
 // Business jets broadcast no route, so the departure is inferred: find where the current leg
 // begins in adsb.lol's full trace for the day (a "new leg" flag, or the last ground-to-air
@@ -10,8 +12,8 @@
 // OurAirports by scripts/build_airports.py). Nothing is returned when the leg started before
 // the trace begins or far from any airport.
 //
-// The arrival is a guess, made only while the jet is descending: the airport ahead of it, along
-// its track, that it can reach on its current descent. See arrivalGuess().
+// The arrival is a guess: airports ahead of the jet ranked by how well they fit its heading, the
+// leg flown so far and its descent, with rough percentages. See destinations().
 import AIRPORT_ROWS from './_data/airports.js';
 
 export const maxDuration = 15;
@@ -21,9 +23,9 @@ const UA = { 'User-Agent': 'business-jet-globe (vercel relay)' };
 const HEX_RE = /^[0-9a-f]{6}$/;
 const MAX_MATCH_KM = 25;          // a leg that starts further than this from any airport isn't matched
 const LOW_START_FT = 4000;        // a trace whose first point is this low counts as a take-off
+const AREA_KM = 60;               // airports this close together count as one destination area
 const DESCENT_FPM = -400;         // sinking faster than this counts as descending
 const MAX_GUESS_FT = 24000;       // above this, a descent may be a step down, not an approach
-const CONE_DEG = 35;              // how far off the nose an arrival airport may lie
 
 const airports = () => AIRPORT_ROWS;
 
@@ -32,7 +34,9 @@ export function OPTIONS() {
 }
 
 export async function GET(request) {
-  const hex = (new URL(request.url).searchParams.get('hex') || '').toLowerCase();
+  const params = new URL(request.url).searchParams;
+  const hex = (params.get('hex') || '').toLowerCase();
+  const typeHint = (params.get('type') || '').toUpperCase().slice(0, 4);
   if (!HEX_RE.test(hex)) return json({ error: 'bad hex' }, 400, 'no-store');
 
   let trace;
@@ -48,11 +52,13 @@ export async function GET(request) {
 
   const start = legStart(trace);
   const departure = start && nearestAirport(start.lat, start.lon);
-  // Short cache: the arrival guess appears once the descent starts.
+  const list = destinations(trace, start?.index ?? 0, rangeKm(trace?.t || typeHint));
+  // Short cache: the guesses sharpen as the jet flies on and descends.
   return json({
     hex,
     departure: departure && departure.distanceKm <= MAX_MATCH_KM ? { ...departure, departedAt: start.t } : null,
-    arrival: arrivalGuess(trace),
+    destinations: list,
+    arrival: list[0] ? { ...list[0], guessed: true } : null,
   }, 200, 'public, s-maxage=90, stale-while-revalidate=60');
 }
 
@@ -75,38 +81,147 @@ export function legStart(trace) {
   }
   const r = rows[start];
   if (!Number.isFinite(r[1]) || !Number.isFinite(r[2])) return null;
-  return { lat: r[1], lon: r[2], t: Math.round(base + r[0] * 1000) };
+  return { lat: r[1], lon: r[2], t: Math.round(base + r[0] * 1000), index: start };
 }
 
 /**
- * Where a descending jet is probably landing: among airports ahead of it (within CONE_DEG of
- * its track) and within reach of its descent (about 3 nm per 1000 ft, with slack), the one that
- * is closest after weighting by how far off the nose it lies. Null unless the latest trace
- * point is airborne, below MAX_GUESS_FT and sinking.
+ * Where the jet is probably heading: a ranked list of airports with rough likelihoods.
+ *
+ * Each airport ahead of the jet gets a score from four things, then the scores are normalised
+ * so the list adds up to 100%:
+ *  - Heading: how far the airport lies off the jet's current track (and, on longer legs, off
+ *    the great circle it has flown since departure). Jets fly close to straight lines.
+ *  - Descent: while sinking below MAX_GUESS_FT, airports near where that descent would end
+ *    score higher; while cruising, airports nearer than the top of descent score lower.
+ *  - Range: airports beyond what the type can still fly (its range less the distance flown so
+ *    far, with a little slack) are left out.
+ *  - Trip length: business-jet legs are mostly 500 to 3,000 km, and a jet that has already
+ *    flown far is likely to fly further, so the total leg length gets a broad prior.
+ *  - Airport: large and medium airports count more than small ones, and the airports that see
+ *    the most business-jet traffic (BIZJET_HUBS) count most.
+ * The percentages are a heuristic ranking, not a calibrated forecast.
+ *
+ * @returns {{ code, iata, name, city, country, lat, lon, distanceKm, p }[]} best first, at most 5
  */
-export function arrivalGuess(trace) {
-  const rows = Array.isArray(trace?.trace) ? trace.trace : [];
-  const r = rows[rows.length - 1];
-  if (!r || r[3] === 'ground') return null;
-  const [, lat, lon, altRaw, , track, , vrate] = r;
+export function destinations(trace, legStartIndex = 0, rangeLimitKm = 7500) {
+  const rows = (Array.isArray(trace?.trace) ? trace.trace : []).filter((r) => Number.isFinite(r[1]) && Number.isFinite(r[2]));
+  const now = rows[rows.length - 1];
+  if (!now || now[3] === 'ground') return [];
+  const [t, lat, lon, altRaw, , trackRaw, , vrate] = now;
   const alt = Number(altRaw);
-  if (![lat, lon, alt, track].every(Number.isFinite) || !(alt <= MAX_GUESS_FT)) return null;
-  if (!(Number(vrate) <= DESCENT_FPM) && !(alt < 3000 && Number(vrate) < 0)) return null;
-  const reachKm = (alt / 1000) * 3 * 1.852 * 1.6 + 15;
-  let best = null;
-  let bestScore = Infinity;
+  if (!Number.isFinite(alt)) return [];
+
+  // Heading: the bearing over the last ~3 minutes, which irons out wobble; the current track
+  // breaks ties when the jet has only just turned.
+  const recent = rows.findLast((r) => t - r[0] >= 180) ?? rows[0];
+  const recentKm = haversineKm(recent[1], recent[2], lat, lon);
+  const track = Number.isFinite(Number(trackRaw)) ? Number(trackRaw)
+    : recentKm > 2 ? finalBearing(recent[1], recent[2], lat, lon) : null;
+  if (track == null) return [];
+  const smoothed = recentKm > 5 ? finalBearing(recent[1], recent[2], lat, lon) : track;
+
+  // The leg so far: distance flown, and the great circle from where it began.
+  const legRows = rows.slice(Math.max(0, legStartIndex));
+  let flownKm = 0;
+  for (let i = 1; i < legRows.length; i++) flownKm += haversineKm(legRows[i - 1][1], legRows[i - 1][2], legRows[i][1], legRows[i][2]);
+  const origin = legRows[0];
+  const originKm = haversineKm(origin[1], origin[2], lat, lon);
+  const legBearing = originKm > 150 ? finalBearing(origin[1], origin[2], lat, lon) : null;
+
+  const descending = alt <= MAX_GUESS_FT && (Number(vrate) <= DESCENT_FPM || (alt < 3000 && Number(vrate) < 0));
+  const todKm = (h) => Math.max(0, alt - h) / 1000 * 3 * 1.852;  // ~3 nm per 1000 ft to lose
+  const tripMedianKm = Math.min(rangeLimitKm * 0.8, Math.max(900, rangeLimitKm * 0.3, flownKm * 1.5));
+  const rangeLeftKm = Math.max(300, rangeLimitKm * 1.05 - flownKm);
+  const maxKm = descending ? Math.min(rangeLeftKm, todKm(0) * 1.8 + 30) : rangeLeftKm;
+
+  const scored = [];
   for (const a of airports()) {
-    if (Math.abs(a[5] - lat) > reachKm / 111) continue;          // quick latitude filter
+    if (Math.abs(a[5] - lat) > maxKm / 111) continue;
     const km = haversineKm(lat, lon, a[5], a[6]);
-    if (km > reachKm) continue;
-    const off = km < 4 ? 0 : angleDiff(bearing(lat, lon, a[5], a[6]), track);
-    if (off > CONE_DEG) continue;
-    const score = km * (1 + off / 20) * (a[1] ? 1 : 1.15);      // nudge towards airports with an IATA code
-    if (score < bestScore) { bestScore = score; best = { a, km }; }
+    if (km > maxKm || km < 1) continue;
+    if (legRows.length > 20 && haversineKm(origin[1], origin[2], a[5], a[6]) < 5 && flownKm > 100) continue; // not back home
+    const brg = bearing(lat, lon, a[5], a[6]);
+    const off = Math.min(angleDiff(brg, track), angleDiff(brg, smoothed));
+    const sigma = 5 + (Math.atan(20 / km) * 180) / Math.PI;       // close airports get more angular slack
+    if (off > 4 * sigma) continue;
+    let ll = -0.5 * (off / sigma) ** 2;
+    if (legBearing != null && !descending) ll += -0.5 * (angleDiff(brg, legBearing) / 25) ** 2 * 0.5;
+    const tod = todKm(a[8] || 0);
+    if (descending) {
+      ll += -0.5 * ((km - tod) / Math.max(30, tod * 0.6)) ** 2;
+    } else if (km < tod * 0.8) {
+      ll += -0.5 * ((tod * 0.8 - km) / 40) ** 2;               // too close to reach from cruise
+    }
+    const tripKm = flownKm + km;
+    ll += -0.5 * (Math.log(tripKm / tripMedianKm) / 0.8) ** 2;
+    ll += Math.log(airportPrior(a));
+    scored.push({ a, km, ll });
   }
-  if (!best) return null;
-  const [code, iata, name, city, country, aLat, aLon] = best.a;
-  return { code, iata, name, city, country, lat: aLat, lon: aLon, distanceKm: Math.round(best.km * 10) / 10, guessed: true };
+  if (!scored.length) return [];
+  scored.sort((x, y) => y.ll - x.ll);
+  const max = scored[0].ll;
+  const total = scored.reduce((sum, x) => sum + Math.exp(x.ll - max), 0);
+  for (const x of scored) x.p = Math.exp(x.ll - max) / total;
+
+  // Far from the destination the heading points at a metro area more than at one airport, so
+  // airports within AREA_KM of a likelier one are grouped under it: `p` is the whole area's
+  // chance, `pAirport` the lead airport's own, and `nearby` how many others the area holds.
+  const areas = [];
+  for (const x of scored.slice(0, 400)) {
+    const area = areas.find((g) => haversineKm(g.a[5], g.a[6], x.a[5], x.a[6]) <= AREA_KM);
+    if (area) { area.p += x.p; area.nearby += 1; } else areas.push({ ...x, pAirport: x.p, nearby: 0 });
+  }
+  areas.sort((x, y) => y.p - x.p);
+  return areas.slice(0, 5).map(({ a, km, p, pAirport, nearby }) => {
+    const [code, iata, name, city, country, aLat, aLon] = a;
+    return { code, iata, name, city, country, lat: aLat, lon: aLon, distanceKm: Math.round(km),
+      p: Math.round(p * 100), pAirport: Math.round(pAirport * 100), nearby };
+  }).filter((c) => c.p >= 1);
+}
+
+// Published maximum range in nautical miles by ICAO type code (rounded; real legs are shorter
+// with reserves, passengers and wind, which the trip-length prior allows for).
+const RANGE_NM = {
+  LJ23: 1500, LJ24: 1600, LJ25: 1600, LJ28: 1500, LJ31: 1700, LJ35: 2000, LJ36: 2500,
+  LJ40: 1700, LJ45: 2000, LJ70: 2000, LJ75: 2000, LJ55: 2200, LJ60: 2400, LJ85: 3000,
+  CL30: 3100, CL35: 3200, CL60: 4000, GL5T: 5200, GLEX: 6000, GL6T: 6600, GL7T: 7700, GL8T: 8000,
+  C510: 1150, C25M: 1550, C525: 1300, C25A: 1600, C25B: 2000, C25C: 2200,
+  C500: 1300, C501: 1300, C550: 1900, C551: 1900, C55B: 1900, S550: 1900, C560: 1900,
+  C56X: 2100, C650: 2300, C680: 3200, C68A: 2700, C750: 3400, C700: 3500,
+  FA10: 1900, FA20: 1900, F2TH: 4000, FA50: 3300, F900: 4700, FA5X: 5200, FA6X: 5500, FA7X: 5950, FA8X: 6450,
+  E50P: 1200, E55P: 2000, E545: 2900, E550: 3300, E35L: 3900,
+  ASTR: 2900, G150: 2900, GALX: 3600, G280: 3600, GLF2: 3700, GLF3: 3700, GLF4: 4300,
+  GA5C: 5300, GA6C: 6600, GLF5: 6750, GLF6: 7000, GA7C: 7750, GA8C: 8200,
+  BE40: 1900, MU30: 1500, PRM1: 1400, H25A: 1500, H25B: 2700, H25C: 2700, HA4T: 3200,
+  HDJT: 1400, PC24: 2000, SF50: 1300, EA50: 1100, SJ30: 2500,
+  WW24: 2700, SBR1: 2000, SBR2: 2000, HFB3: 1300, L29A: 2400, L29B: 2700,
+};
+const rangeKm = (type) => (RANGE_NM[type] ?? 4000) * 1.852;
+
+// Airports with the most business-jet traffic (FBO hubs), by ICAO code. A hand-made list; it
+// only nudges the ranking, so a missing airport still shows up when the heading points at it.
+const BIZJET_HUBS = new Set((
+  'KTEB KHPN KVNY KDJT KFXE KOPF KMMU KDAL KHOU KAPA KASE KEGE KSDL KLAS KBCT KSNA KCRQ KPDK KBED ' +
+  'KACK KMVY KMDW KPWK KADS KSAN KSJC KOAK KBFI KSUA KAPF KMIA KFLL KIAD KDCA KBOS KATL KSFO KLAX ' +
+  'KSMO KBUR KTRM KPSP KSUN KJAC KBZN KTEX KHDN KSBA KMRY KAUS KSAT KIAH KBNA KCLT KTPA KSRQ KSLC ' +
+  'KDEN KPHX KMSY KMSP KPTK KFRG KISP KEWR KJFK KORD KSTL KCMH KIND KSDF KRDU KCHS KSAV KHHH KMYR ' +
+  'KOMA KMCI KTUL KOKC KABQ KRNO KTRK KSEE KFAT KSMF KPDX KSEA KGEG KMKE KCLE KPIT KPHL KBWI KHEF ' +
+  'KJYO KORL KMCO KSFB KOSU KAGS KVRB KNEW KLUK KDPA KPVD KMHT KPSM KBDL KALB ' +
+  'CYYZ CYUL CYVR CYYC CYTZ MMSD MMUN MMTO MMPR MMCZ MMLO TNCM TIST TJSJ MYNN MYEF MBPV TBPB MDPC ' +
+  'LFPB LFMD LFMN LFLB LFTH LSGG LSZH LSZS EGLF EGGW EGLC EGKB EGSS EGLL EGWU EGTK LIML LIRA LIEO ' +
+  'LIRQ LIPZ LEIB LEPA LEMD LEBL LEMG EDDM EDDF EDDB EDDL EHAM EBBR LOWW LOWS LKPR EPWA LPPT GCLP ' +
+  'OMDW OMDB OMAA OERK OEJN OTHH LTFJ LTBA UUWW VHHH WSSS RJTT ZBAA YSSY SBGR SAEZ FAOR'
+).split(' '));
+
+function airportPrior(a) {
+  const [code, iata, , , , , , size] = a;
+  const base = size === 3 ? 1 : size === 2 ? 0.8 : iata ? 0.3 : 0.1;
+  return BIZJET_HUBS.has(code) ? base * 4 : base;
+}
+
+/** Bearing of travel at the end of the great circle from point 1 to point 2. */
+function finalBearing(lat1, lon1, lat2, lon2) {
+  return (bearing(lat2, lon2, lat1, lon1) + 180) % 360;
 }
 
 function bearing(lat1, lon1, lat2, lon2) {

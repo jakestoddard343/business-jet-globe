@@ -22,9 +22,12 @@ The details panel shows, for the selected jet:
   current leg began (`api/flight.js` reads the day's trace and picks the nearest
   jet-capable airport from `api/_data/airports.js`, built from OurAirports by
   `scripts/build_airports.py`).
-- **To**: the published route's destination when adsb.lol has one. Otherwise, once the jet is
-  descending below 24,000 ft, `api/flight.js` guesses the airport ahead of it on its track that
-  it can reach on the current descent, shown as "Likely". Business jets don't broadcast a destination.
+- **To** and **Possible destinations**: the published route's destination when adsb.lol has
+  one. Otherwise `destinations()` in `api/flight.js` ranks the airports ahead of the jet by how
+  well they fit its heading and the leg flown so far, its descent (once below 24,000 ft), the
+  type's range less the distance already flown, a broad prior on trip length, and airport size
+  (with a hand-made list of busy business-jet airports). Airports within 60 km of each other
+  count as one area. The percentages are a heuristic ranking, not a calibrated forecast.
 - **Registered owner**: US-registered jets only, from `data/owners/`, which
   `.github/workflows/owners.yml` rebuilds weekly from the FAA registry. People registered as
   individuals show as "Private owner", and jets on the FAA's LADD list or using a privacy

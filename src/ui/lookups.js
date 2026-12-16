@@ -17,12 +17,12 @@ export function ownerFor(hex) {
   return shards.get(prefix).then((shard) => shard?.[hex] ?? null);
 }
 
-/** @returns {Promise<{departure: object|null, arrival: object|null}|null>} */
-export function flightFor(hex, apiBase = '') {
+/** @returns {Promise<{departure: object|null, arrival: object|null, destinations: object[]}>} */
+export function flightFor(hex, apiBase = '', type = '') {
   const hit = flights.get(hex);
   if (hit && Date.now() - hit.at < FLIGHT_TTL_MS) return hit.promise;
-  const promise = getJson(`${apiBase.replace(/\/$/, '')}/api/flight?hex=${encodeURIComponent(hex)}`)
-    .then((r) => ({ departure: r?.departure ?? null, arrival: r?.arrival ?? null }))
+  const promise = getJson(`${apiBase.replace(/\/$/, '')}/api/flight?hex=${encodeURIComponent(hex)}&type=${encodeURIComponent(type || '')}`)
+    .then((r) => ({ departure: r?.departure ?? null, arrival: r?.arrival ?? null, destinations: r?.destinations ?? [] }))
     .catch(() => null);
   flights.set(hex, { at: Date.now(), promise });
   if (flights.size > 300) flights.delete(flights.keys().next().value);
