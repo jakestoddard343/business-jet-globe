@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Business Jets Live</title>
+  <meta name="description" content="Every business jet in the air right now, on a live 3D globe.">
+  <meta name="theme-color" content="#0b1324">
+  <meta name="color-scheme" content="dark light">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles/theme.css">
+  <link rel="stylesheet" href="styles/app.css">
+  <link rel="stylesheet" href="src/ui/ui.css">
+  <script>
+    // Apply the saved or requested theme before first paint to avoid a flash.
+    (function () {
+      var p = new URLSearchParams(location.search), t = p.get('theme');
+      try { t = t || JSON.parse(localStorage.getItem('business-jet-globe:settings') || '{}').theme; } catch (e) {}
+      if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+      if (p.get('kiosk') === '1') document.documentElement.dataset.kiosk = 'true';
+    })();
+  </script>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js",
+      "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.webgpu.js",
+      "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.tsl.js",
+      "three/": "https://cdn.jsdelivr.net/npm/three@0.186.1/",
+      "globe.gl": "./src/globe/vendor/globe.gl.mjs"
+    }
+  }
+  </script>
+</head>
+<body>
+  <canvas id="stars" aria-hidden="true"></canvas>
+  <main id="globe" aria-label="Globe of business jets currently flying"></main>
+  <div id="ui"></div>
+
+  <div class="brandbar">
+    <div class="brandbar__mark"></div>
+    <div>
+      <div class="brandbar__title">Business Jets Live</div>
+      <div class="brandbar__sub">
+        <span class="live-dot" id="live-dot" data-state="loading"></span>
+        <span><span class="brandbar__count" id="live-count">--</span> jets airborne</span>
+      </div>
+    </div>
+  </div>
+  <div class="attribution">Flight data <a href="https://adsb.lol" target="_blank" rel="noopener">adsb.lol</a> (ODbL)</div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

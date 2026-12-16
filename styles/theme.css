@@ -1,0 +1,117 @@
+/* Theme tokens. A neutral look that belongs to no manufacturer: midnight navy and slate,
+   with a cool sky-blue accent. Each make gets one hue (the --make-* tokens): planes, filters
+   and the details panel all use it, so the globe reads by make at a glance.
+   Type: Archivo (variable width) for titles and body, JetBrains Mono for numbers. */
+:root {
+  /* Palette */
+  --ink: #0b1324;            /* midnight */
+  --navy: #13213f;
+  --sky: #5aa9ff;
+  --slate-01: #e6ebf2;
+  --slate-02: #a9b4c4;
+  --slate-03: #5f6b7d;
+  --slate-04: #1f2937;
+
+  /* Aliases kept for component CSS written against the original token names. */
+  --deep-blue: var(--ink);
+  --blue-2728: #2f6fd1;
+  --gray-01: var(--slate-01);
+  --gray-02: var(--slate-02);
+  --gray-03: var(--slate-03);
+  --gray-04: var(--slate-04);
+
+  --brand: #2a5bd7;
+  --brand-bright: #4d86ff;
+  --brand-glow: rgba(77, 134, 255, 0.45);
+
+  /* Make colours. */
+  --make-bombardier: #ff7a6b;
+  --make-cessna: #f4b740;
+  --make-dassault: #b9a2ff;
+  --make-embraer: #3fd6b4;
+  --make-gulfstream: #5ec8f2;
+  --make-hawker: #ff9f43;
+  --make-honda: #ff7eb6;
+  --make-pilatus: #eef2f7;
+  --make-cirrus: #9fdc5a;
+  --make-other: #9aa6b8;
+
+  --font-sans: 'Archivo', Arial, sans-serif;
+  --font-display: 'Archivo', Arial Narrow, Arial, sans-serif;
+  --font-display-stretch: 75%;
+  --font-sub-stretch: 85%;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --radius: 4px;
+  --radius-sm: 2px;
+  --diagonal: 60deg;
+  --blur: 18px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur: 280ms;
+
+}
+
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #050a16;
+  --bg-gradient: radial-gradient(120% 90% at 50% 55%, #1a2b52 0%, #0f1a33 34%, #080f20 62%, #03060f 100%);
+  --surface: rgba(19, 33, 63, 0.6);
+  --surface-strong: var(--brand);
+  --border: rgba(169, 180, 196, 0.2);
+  --text: #ffffff;
+  --text-muted: var(--slate-02);
+  --accent: var(--sky);
+  --ok: #3fd6b4;
+  --warn: #f4b740;
+  --danger: #ff6b5e;
+  --shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+
+  --globe-ocean: #08112a;
+  --globe-land: #3a5a9e;
+  --globe-atmosphere: #4d86ff;
+  /* Flight lines: transparent navy fading in to sky blue; white-gold for the selected jet. */
+  --trail: rgba(90, 169, 255, 0.6);
+  --trail-start: rgba(42, 91, 215, 0);
+  --trail-end: rgba(90, 169, 255, 0.9);
+  --trail-lilac: #ffe08a;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: var(--slate-01);
+  --bg-gradient: radial-gradient(120% 90% at 50% 55%, #ffffff 0%, #eef2f7 40%, #e2e8f0 100%);
+  --surface: rgba(255, 255, 255, 0.75);
+  --surface-strong: var(--brand);
+  --border: rgba(19, 33, 63, 0.14);
+  --text: var(--ink);
+  --text-muted: var(--slate-03);
+  --accent: #1f6fe0;
+  --ok: #0f9d7f;
+  --warn: #b7800c;
+  --danger: #d6453a;
+  --shadow: 0 18px 40px rgba(11, 19, 36, 0.14);
+
+  --globe-ocean: #f4f7fb;
+  --globe-land: #2a4a8a;
+  --globe-atmosphere: #9ab8e6;
+  --trail: rgba(42, 91, 215, 0.5);
+  --trail-start: rgba(42, 91, 215, 0);
+  --trail-end: rgba(31, 111, 224, 0.9);
+  --trail-lilac: #c27a00;
+
+  --make-bombardier: #d6453a;
+  --make-cessna: #b7800c;
+  --make-dassault: #6c4fd8;
+  --make-embraer: #0f9d7f;
+  --make-gulfstream: #1b88bf;
+  --make-hawker: #c9620a;
+  --make-honda: #c43d7c;
+  --make-pilatus: #44505f;
+  --make-cirrus: #4f8a14;
+  --make-other: #7d899c;
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur: 0ms; }
+}
