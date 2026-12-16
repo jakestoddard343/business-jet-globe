@@ -5,10 +5,10 @@
 //
 // Business jets broadcast no route, so the departure is inferred: find where the current leg
 // begins in adsb.lol's full trace for the day (a "new leg" flag, or the last ground-to-air
-// change), then take the nearest jet-capable airport (api/_data/airports.json, built from
+// change), then take the nearest jet-capable airport (api/_data/airports.js, built from
 // OurAirports by scripts/build_airports.py). Nothing is returned when the leg started before
 // the trace begins or far from any airport.
-import { readFileSync } from 'node:fs';
+import AIRPORT_ROWS from './_data/airports.js';
 
 export const maxDuration = 15;
 
@@ -18,8 +18,7 @@ const HEX_RE = /^[0-9a-f]{6}$/;
 const MAX_MATCH_KM = 25;          // a leg that starts further than this from any airport isn't matched
 const LOW_START_FT = 4000;        // a trace whose first point is this low counts as a take-off
 
-let AIRPORTS = null;
-const airports = () => (AIRPORTS ??= JSON.parse(readFileSync(new URL('./_data/airports.json', import.meta.url), 'utf8')));
+const airports = () => AIRPORT_ROWS;
 
 export function OPTIONS() {
   return new Response(null, { headers: CORS });

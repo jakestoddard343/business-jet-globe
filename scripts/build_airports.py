@@ -1,4 +1,4 @@
-"""Build api/_data/airports.json from OurAirports (public domain).
+"""Build api/_data/airports.js from OurAirports (public domain).
 
     curl -O https://raw.githubusercontent.com/davidmegginson/ourairports-data/main/airports.csv
     curl -O https://raw.githubusercontent.com/davidmegginson/ourairports-data/main/runways.csv
@@ -41,7 +41,8 @@ with open(airports_csv, newline='', encoding='utf-8') as f:
         rows.append([code, a['iata_code'] or None, a['name'], a['municipality'] or None, a['iso_country'],
                      round(float(a['latitude_deg']), 4), round(float(a['longitude_deg']), 4)])
 
-out = Path(__file__).resolve().parent.parent / 'api' / '_data' / 'airports.json'
+out = Path(__file__).resolve().parent.parent / 'api' / '_data' / 'airports.js'
 out.parent.mkdir(parents=True, exist_ok=True)
-out.write_text(json.dumps(rows, ensure_ascii=False, separators=(',', ':')))
+out.write_text('// Built by scripts/build_airports.py from OurAirports: [code, iata, name, city, country, lat, lon].\n'
+               'export default ' + json.dumps(rows, ensure_ascii=False, separators=(',', ':')) + ';\n')
 print(f'{len(rows)} airports, {out.stat().st_size // 1024} KB -> {out}')

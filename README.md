@@ -20,7 +20,7 @@ The details panel shows, for the selected jet:
 
 - **From**: the published route's origin when adsb.lol has one, else the airport where the
   current leg began (`api/flight.js` reads the day's trace and picks the nearest
-  jet-capable airport from `api/_data/airports.json`, built from OurAirports by
+  jet-capable airport from `api/_data/airports.js`, built from OurAirports by
   `scripts/build_airports.py`).
 - **To**: only from a published route. Business jets don't broadcast a destination.
 - **Registered owner**: US-registered jets only, from `data/owners/`, which
