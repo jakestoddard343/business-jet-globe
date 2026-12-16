@@ -3,6 +3,7 @@
 import { FAMILIES, MAKES, CATEGORIES, typeName } from '../shared/models.js';
 import { ICONS } from './icons.js';
 import { photoFor } from './photos.js';
+import { ownerFor, departureFor } from './lookups.js';
 
 const EMERGENCY = { '7500': 'Hijack', '7600': 'Radio failure', '7700': 'General emergency' };
 // Short chip labels; the full label from models.js is used in tooltips and the details panel.
@@ -345,6 +346,21 @@ export function createUI(root, store, config = {}) {
     });
   }
 
+  // Owner and departure arrive after the panel opens; `extras` holds them for the shown jet.
+  let extras = {};
+  function loadExtras(ac) {
+    const hex = ac.hex;
+    extras = { hex, owner: 'loading', departure: 'loading' };
+    const apply = (key) => (value) => {
+      if (extras.hex !== hex) return;
+      extras[key] = value;
+      renderDetails(store.get());
+    };
+    ownerFor(hex).then(apply('owner'));
+    if (ac.onGround) extras.departure = null;
+    else departureFor(hex, config.apiBase || '').then(apply('departure'));
+  }
+
   let shownHex = null;
   let freshTimer;
   let lastAc = null;
@@ -424,8 +440,9 @@ export function createUI(root, store, config = {}) {
     const fam = famById.get(shown?.family);
     panel.classList.toggle('is-lost', !ac);
     panel.style.setProperty('--fam', fam ? `var(${fam.color})` : 'var(--accent)');
+    if (hex !== shownHex && shown) loadExtras(shown);
     panel.querySelector('.eg-details-body').innerHTML = shown
-      ? detailsHTML(shown, fam, !ac, s.followHex === hex)
+      ? detailsHTML(shown, fam, !ac, s.followHex === hex, extras.hex === hex ? extras : {})
       : `<p class="eg-empty">This aircraft is no longer reporting. It has most likely landed or left receiver coverage.</p>`;
     if (shownHex !== hex) {
       panel.classList.remove('is-open');
@@ -594,19 +611,37 @@ function popTemplate({ GLOBE_STYLES, MARKER_STYLES, MARKER_SIZE }) {
     </section>`;
 }
 
-function detailsHTML(a, fam, lost, tracking) {
+function detailsHTML(a, fam, lost, tracking, extras = {}) {
   const emerg = EMERGENCY[a.squawk];
   const vr = a.vrateFpm;
   const trend = vr == null || Math.abs(vr) < 200 ? 'level' : vr > 0 ? 'climb' : 'descend';
   const title = a.callsign || a.registration || a.hex.toUpperCase();
   const sub = [a.operator, a.callsign && a.registration].filter(Boolean).map(esc).join(' · ');
-  const route = a.origin || a.destination
-    ? `<div class="eg-route">
-        <span class="eg-apt"><small>From</small>${esc(a.origin || '—')}</span>
-        <span class="eg-route-line" aria-hidden="true"><i></i><span class="eg-route-plane">${ICONS.plane}</span></span>
-        <span class="eg-apt eg-apt-to"><small>To</small>${esc(a.destination || '—')}</span>
-      </div>`
-    : '';
+  // From: the published route when adsb.lol knows one, else the airport where this leg began.
+  // To: only from a published route; business jets don't broadcast a destination.
+  const routeFrom = a.route?.airports?.[0];
+  const routeTo = a.route?.airports?.[a.route.airports.length - 1];
+  const dep = extras.departure && extras.departure !== 'loading' ? extras.departure : null;
+  const from = routeFrom
+    ? { code: a.origin, place: routeFrom.city || routeFrom.name, title: routeFrom.name }
+    : dep ? { code: dep.iata || dep.code, place: dep.city || dep.name, title: `${dep.name}${dep.departedAt ? `, departed ${clock(dep.departedAt)}` : ''}` }
+    : { code: extras.departure === 'loading' ? '…' : '—', place: extras.departure === 'loading' ? 'Finding' : 'Unknown' };
+  const to = routeTo
+    ? { code: a.destination, place: routeTo.city || routeTo.name, title: routeTo.name }
+    : { code: '—', place: 'Not broadcast' };
+  const apt = (label, p, cls = '') => `
+    <span class="eg-apt ${cls}" title="${esc(p.title || '')}"><small>${label}</small>${esc(p.code || '—')}<span class="eg-apt-place">${esc(p.place || '')}</span></span>`;
+  const route = a.onGround ? '' : `
+    <div class="eg-route">
+      ${apt('From', from)}
+      <span class="eg-route-line" aria-hidden="true"><i></i><span class="eg-route-plane">${ICONS.plane}</span></span>
+      ${apt('To', to, 'eg-apt-to')}
+    </div>`;
+  const ow = extras.owner;
+  const owner = a.private ? 'Withheld at the owner\'s request'
+    : ow === 'loading' ? '…'
+    : ow ? [ow.o, [ow.c, ow.s].filter(Boolean).join(', '), ow.f ? 'Fractional' : ''].filter(Boolean).join(' · ')
+    : /^a[0-9a-d]/.test(a.hex) ? 'Not on file' : 'Not on file (non-US registration)';
   return `
     <header class="eg-d-head">
       <div class="eg-d-badge" aria-hidden="true">
@@ -644,6 +679,7 @@ function detailsHTML(a, fam, lost, tracking) {
       <div><dt>Type</dt><dd class="eg-mono">${esc(a.typeCode || '—')}</dd></div>
       <div><dt>Squawk</dt><dd class="eg-mono">${esc(a.squawk || '—')}</dd></div>
       <div><dt>ICAO hex</dt><dd class="eg-mono">${esc(a.hex.toUpperCase())}</dd></div>
+      <div class="eg-wide"><dt>Registered owner</dt><dd>${esc(owner)}</dd></div>
       <div class="eg-wide"><dt>Position</dt><dd class="eg-mono">${coord(a.lat, 'N', 'S')}&ensp;${coord(a.lon, 'E', 'W')}</dd></div>
     </dl>
     <footer class="eg-d-foot">
@@ -659,6 +695,7 @@ function spinLabel(speed) {
   const sec = 60 / speed;
   return sec >= 100 ? `${(sec / 60).toFixed(sec >= 600 ? 0 : 1)} min/rev` : `${Math.round(sec)} s/rev`;
 }
+const clock = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const num = (v) => (v == null || Number.isNaN(v) ? '—' : Math.round(v).toLocaleString());
 const coord = (v, pos, neg) => (v == null ? '—' : `${Math.abs(v).toFixed(3)}°${v >= 0 ? pos : neg}`);
 function ago(t) {

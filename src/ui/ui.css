@@ -360,6 +360,11 @@
   font-weight: 700; font-size: 28px; line-height: 0.9; letter-spacing: 0.06em;
 }
 .eg-apt-to { text-align: right; }
+.eg-apt-place {
+  display: block; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--font-sans); font-size: 12px; font-weight: 400; letter-spacing: 0; color: var(--text-muted);
+}
+.eg-apt-to .eg-apt-place { margin-left: auto; }
 .eg-route-line { position: relative; flex: 1; height: 20px; display: grid; place-items: center; }
 .eg-route-line i {
   position: absolute; left: 0; right: 0; top: 50%; height: 2px; translate: 0 -50%;
