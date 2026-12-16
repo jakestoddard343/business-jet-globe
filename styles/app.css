@@ -1,0 +1,76 @@
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body {
+  background: var(--bg);
+  background-image: var(--bg-gradient);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.2;
+  -webkit-font-smoothing: antialiased;
+  transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+
+/* Starfield sits under the globe in dark mode only. */
+#stars {
+  position: fixed; inset: 0; pointer-events: none;
+  opacity: 0.9; transition: opacity 600ms var(--ease);
+}
+[data-theme='light'] #stars { opacity: 0; }
+
+#globe { position: fixed; inset: 0; }
+#ui { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+#ui > * { pointer-events: auto; }
+
+/* Brand bar, bottom-left: always visible, including kiosk mode.
+   Title: condensed bold, all caps. */
+.brandbar {
+  position: fixed; left: 28px; bottom: 24px; z-index: 5;
+  display: flex; align-items: center; gap: 16px;
+  pointer-events: none; user-select: none;
+}
+.brandbar__mark {            /* accent bar: a take-off line, rising left to right */
+  width: 10px; height: 52px;
+  background: linear-gradient(180deg, var(--accent), var(--brand-bright) 45%, var(--brand));
+  transform: skewX(calc(var(--diagonal) - 90deg));
+  margin: 0 6px 0 16px;
+  box-shadow: 0 0 22px var(--brand-glow);
+}
+.brandbar__title {
+  font-family: var(--font-display); font-stretch: var(--font-display-stretch);
+  font-weight: 700; font-size: 34px; line-height: 0.9; letter-spacing: 0.06em; text-transform: uppercase;
+}
+.brandbar__sub {
+  margin-top: 6px; font-stretch: var(--font-sub-stretch); font-weight: 300;
+  font-size: 14px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted);
+  display: flex; gap: 10px; align-items: center;
+}
+.brandbar__count { font-family: var(--font-mono); font-weight: 600; color: var(--text); letter-spacing: 0; }
+
+.live-dot {
+  width: 8px; height: 8px; border-radius: 50%; background: var(--warn);
+  box-shadow: 0 0 0 0 currentColor;
+}
+.live-dot[data-state='live'] { background: var(--ok); color: var(--ok); animation: pulse 2s infinite; }
+.live-dot[data-state='error'] { background: var(--danger); }
+@keyframes pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 60%, transparent); }
+  70% { box-shadow: 0 0 0 10px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+.attribution {
+  position: fixed; right: 16px; bottom: 10px; z-index: 5;
+  font-size: 11px; color: var(--text-muted); letter-spacing: 0.04em;
+}
+.attribution a { color: inherit; }
+
+/* Kiosk: only the globe, the brand bar and the live count. */
+[data-kiosk='true'] #ui { display: none; }
+[data-kiosk='true'] body { cursor: none; }
+
+@media (max-width: 640px) {
+  .brandbar { left: 16px; bottom: 16px; }
+  .brandbar__title { font-size: 24px; }
+}

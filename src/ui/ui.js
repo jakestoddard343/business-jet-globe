@@ -1,0 +1,580 @@
+// UI layer: collapsible filter bar, details panel, light/dark switch.
+// Contract: createUI(root, store, config) → { destroy() }. See CONTRACT.md.
+import { FAMILIES, typeName } from '../shared/models.js';
+import { ICONS } from './icons.js';
+import { photoFor } from './photos.js';
+
+const EMERGENCY = { '7500': 'Hijack', '7600': 'Radio failure', '7700': 'General emergency' };
+// Short chip labels; the full label from models.js is used in tooltips and the details panel.
+const SHORT = {
+  citation: 'Citation light', citationmid: 'Citation mid/large', hawker: 'Hawker', gulfstreammid: 'G100-G280',
+  gulfstream: 'GII-G600', gulfstreamulr: 'G550-G800', praetor: 'Praetor', legacy: 'Legacy 600', pc24: 'PC-24',
+};
+const iconUrl = (icon) => new URL(`../../assets/icons/${icon}.svg`, import.meta.url).href;
+
+export function createUI(root, store, config = {}) {
+  const families = FAMILIES.map((f) => ({
+    id: f.id,
+    name: f.label,
+    short: SHORT[f.id] || f.label,
+    icon: iconUrl(f.icon || f.id),
+    types: f.typeCodes || [],
+    group: f.group || 'Other',
+  }));
+  const famById = new Map(families.map((f) => [f.id, f]));
+  const allIds = () => new Set(families.map((f) => f.id));
+  const spinMax = config.spinSpeedMax ?? 3;
+  const spinDefault = config.spinSpeed ?? 0.35;
+
+  const cleanups = [];
+  const on = (el, ev, fn, opts) => {
+    el.addEventListener(ev, fn, opts);
+    cleanups.push(() => el.removeEventListener(ev, fn, opts));
+  };
+
+  root.classList.add('eg-ui');
+  root.innerHTML = template(families, spinMax);
+  const $ = (sel) => root.querySelector(sel);
+  const bar = $('.eg-bar');
+  const fab = $('.eg-fab');
+  const panel = $('.eg-details');
+  const spin = $('.eg-spin input');
+  const spinOut = $('.eg-spin output');
+  const pauseBtn = $('[data-act="pause"]');
+  const pop = $('.eg-pop');
+  const displayBtn = $('[data-act="display"]');
+  const photoEl = $('.eg-photo');
+
+  // Details panel sits just under the bar, whatever height the bar wraps to.
+  const ro = new ResizeObserver(() => root.style.setProperty('--bar-h', `${bar.offsetHeight}px`));
+  ro.observe(bar);
+  cleanups.push(() => ro.disconnect());
+
+  // Fill in anything main.js hasn't set, so the UI also works on its own.
+  const s0 = store.get();
+  const init = {};
+  if (!(s0.visibleFamilies instanceof Set)) init.visibleFamilies = allIds();
+  if (typeof s0.showTrails !== 'boolean') init.showTrails = true;
+  if (s0.followHex === undefined) init.followHex = null;
+  if (typeof s0.spinSpeed !== 'number') init.spinSpeed = spinDefault;
+  if (s0.theme !== 'dark' && s0.theme !== 'light') init.theme = config.theme || 'dark';
+  // Filters start open on wide screens and tucked away on phones.
+  init.filtersOpen = !matchMedia('(max-width: 720px)').matches;
+  store.set(init);
+
+  // Display options (globe style, marker type, marker size) are defined by the globe module.
+  let display = null;
+  import('../globe/styles.js')
+    .then((m) => {
+      pop.innerHTML = popTemplate(m);
+      display = m;
+      const s = store.get();
+      const d = {};
+      if (!m.GLOBE_STYLES.some((g) => g.id === s.globeStyle)) d.globeStyle = m.DEFAULT_GLOBE_STYLE;
+      if (!m.MARKER_STYLES.some((g) => g.id === s.markerStyle)) d.markerStyle = m.DEFAULT_MARKER_STYLE;
+      if (typeof s.markerSize !== 'number') d.markerSize = m.MARKER_SIZE.default;
+      store.set(d);
+      displayBtn.hidden = false;
+      renderPop(store.get());
+    })
+    .catch((err) => console.warn('[ui] display options unavailable', err));
+
+  const setPop = (open) => {
+    if (open && !display) return;
+    if (open) {
+      const r = displayBtn.getBoundingClientRect();
+      pop.style.top = `${r.bottom + 10}px`;
+      pop.style.right = `${Math.max(10, innerWidth - r.right)}px`;
+    }
+    pop.classList.toggle('is-open', open);
+    pop.inert = !open;
+    displayBtn.setAttribute('aria-expanded', String(open));
+  };
+  on(pop, 'click', (e) => {
+    const opt = e.target.closest('[data-key]');
+    if (opt) store.set({ [opt.dataset.key]: opt.dataset.val });
+  });
+  on(pop, 'input', (e) => {
+    if (e.target.name === 'markerSize') store.set({ markerSize: Number(e.target.value) });
+  });
+  on(document, 'pointerdown', (e) => {
+    if (pop.classList.contains('is-open') && !pop.contains(e.target) && !displayBtn.contains(e.target)) setPop(false);
+  });
+
+  let lastSpin = store.get().spinSpeed || spinDefault;
+  const toggleSpin = () => {
+    const { spinSpeed } = store.get();
+    if (spinSpeed > 0) {
+      lastSpin = spinSpeed;
+      store.set({ spinSpeed: 0 });
+    } else store.set({ spinSpeed: lastSpin || spinDefault });
+  };
+  const toggleTheme = () => store.set({ theme: store.get().theme === 'dark' ? 'light' : 'dark' });
+
+  // ---- events -------------------------------------------------------------
+  on(bar, 'click', (e) => {
+    const chip = e.target.closest('[data-family]');
+    const grp = e.target.closest('[data-group]');
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    const vis = new Set(store.get().visibleFamilies);
+    if (chip) {
+      const id = chip.dataset.family;
+      if (e.altKey || e.shiftKey) {
+        // Solo this family, or bring everything back if it is already alone.
+        const alone = vis.size === 1 && vis.has(id);
+        store.set({ visibleFamilies: alone ? allIds() : new Set([id]) });
+      } else {
+        vis.has(id) ? vis.delete(id) : vis.add(id);
+        store.set({ visibleFamilies: vis });
+      }
+    } else if (grp) {
+      const ids = families.filter((f) => f.group === grp.dataset.group).map((f) => f.id);
+      const allOn = ids.every((id) => vis.has(id));
+      ids.forEach((id) => (allOn ? vis.delete(id) : vis.add(id)));
+      store.set({ visibleFamilies: vis });
+    } else if (act === 'all') {
+      store.set({ visibleFamilies: families.every((f) => vis.has(f.id)) ? new Set() : allIds() });
+    } else if (act === 'trails') store.set({ showTrails: !store.get().showTrails });
+    else if (act === 'theme') toggleTheme();
+    else if (act === 'pause') toggleSpin();
+    else if (act === 'display') setPop(!pop.classList.contains('is-open'));
+    else if (act === 'collapse') {
+      setPop(false);
+      store.set({ filtersOpen: false });
+    }
+  });
+  on(fab, 'click', () => store.set({ filtersOpen: true }));
+  on(spin, 'input', () => {
+    const v = Number(spin.value);
+    if (v > 0) lastSpin = v;
+    store.set({ spinSpeed: v });
+  });
+  on($('.eg-close'), 'click', () => store.set({ selectedHex: null, followHex: null }));
+
+  // Track aircraft: the globe flies a follow camera on `followHex`; the UI adds the cinematic layer.
+  const hud = $('.eg-track');
+  const startTracking = (hex) => store.set({ selectedHex: hex, followHex: hex });
+  const stopTracking = () => store.set({ followHex: null });
+  on(panel, 'click', (e) => {
+    const act = e.target.closest('[data-act]')?.dataset.act;
+    if (act === 'track') startTracking(store.get().selectedHex);
+    else if (act === 'untrack') stopTracking();
+  });
+  on(hud, 'click', (e) => {
+    if (e.target.closest('[data-act="untrack"]')) stopTracking();
+  });
+
+  on(window, 'keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || /^(input|textarea|select)$/i.test(e.target.tagName)) return;
+    const k = e.key.toLowerCase();
+    if (k === 'escape' && pop.classList.contains('is-open')) setPop(false);
+    else if (k === 'escape' && store.get().followHex) stopTracking();
+    else if (k === 'escape' && store.get().selectedHex) store.set({ selectedHex: null });
+    else if (k === 'f') store.set({ filtersOpen: !store.get().filtersOpen });
+    else if (k === 'l') store.set({ showTrails: !store.get().showTrails });
+    else if (k === 't') toggleTheme();
+    else if (k === ' ' && !e.target.closest?.('button, a')) {
+      e.preventDefault();
+      toggleSpin();
+    }
+  });
+
+  // Idle fade: on an always-on screen the chrome dims until someone touches it.
+  let idleTimer;
+  const idleMs = config.uiIdleMs ?? 15000;
+  const wake = () => {
+    root.classList.remove('is-idle');
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      if (root.querySelector(':hover') || root.contains(document.activeElement)) wake();
+      else root.classList.add('is-idle');
+    }, idleMs);
+  };
+  for (const ev of ['pointermove', 'pointerdown', 'keydown', 'wheel']) on(window, ev, wake, { passive: true });
+  wake();
+  cleanups.push(() => clearTimeout(idleTimer));
+
+  // ---- rendering ----------------------------------------------------------
+  function renderBar(s) {
+    const vis = s.visibleFamilies || new Set();
+    const counts = new Map();
+    for (const a of s.aircraft || []) if (!a.onGround) counts.set(a.family, (counts.get(a.family) || 0) + 1);
+    let total = 0;
+    let shown = 0;
+    for (const f of families) {
+      const chip = bar.querySelector(`[data-family="${f.id}"]`);
+      const n = counts.get(f.id) || 0;
+      const isOn = vis.has(f.id);
+      total += n;
+      if (isOn) shown += n;
+      chip.setAttribute('aria-pressed', String(isOn));
+      chip.classList.toggle('is-empty', n === 0);
+      const c = chip.querySelector('.eg-count');
+      const txt = n.toLocaleString();
+      if (c.textContent !== txt) {
+        c.textContent = txt;
+        bump(c);
+      }
+    }
+    for (const g of bar.querySelectorAll('[data-group]')) {
+      const ids = families.filter((f) => f.group === g.dataset.group).map((f) => f.id);
+      const n = ids.filter((id) => vis.has(id)).length;
+      g.dataset.state = n === 0 ? 'off' : n === ids.length ? 'on' : 'some';
+    }
+    const allOn = families.every((f) => vis.has(f.id));
+    $('[data-act="all"]').textContent = allOn ? 'Hide all' : 'Show all';
+    $('.eg-shown').innerHTML = allOn
+      ? `<b>${total.toLocaleString()}</b> in the air`
+      : shown === 0 && vis.size === 0
+        ? 'No aircraft match these filters'
+        : `<b>${shown.toLocaleString()}</b> of ${total.toLocaleString()} shown`;
+    fab.querySelector('.eg-fab-count').textContent = allOn ? '' : `${vis.size}/${families.length}`;
+
+    $('[data-act="trails"]').setAttribute('aria-pressed', String(!!s.showTrails));
+
+    const speed = Number(s.spinSpeed) || 0;
+    if (document.activeElement !== spin) spin.value = String(speed);
+    spin.style.setProperty('--fill', `${(Math.min(speed, spinMax) / spinMax) * 100}%`);
+    spinOut.textContent = spinLabel(speed);
+    pauseBtn.setAttribute('aria-pressed', String(speed === 0));
+    pauseBtn.innerHTML = speed === 0 ? ICONS.play : ICONS.pause;
+    pauseBtn.title = speed === 0 ? 'Resume spin (Space)' : 'Pause spin (Space)';
+    root.style.setProperty('--spin-period', `${speed ? Math.min(60 / speed, 600) : 0}s`);
+    root.classList.toggle('is-paused', speed === 0);
+
+    const themeBtn = $('[data-act="theme"]');
+    themeBtn.setAttribute('aria-checked', String(s.theme === 'light'));
+    themeBtn.title = s.theme === 'dark' ? 'Switch to light mode (T)' : 'Switch to dark mode (T)';
+
+    root.classList.toggle('filters-open', !!s.filtersOpen);
+    bar.inert = !s.filtersOpen;
+    fab.inert = !!s.filtersOpen;
+  }
+
+  function renderPop(s) {
+    if (!display) return;
+    for (const b of pop.querySelectorAll('[data-key]')) {
+      b.setAttribute('aria-checked', String(s[b.dataset.key] === b.dataset.val));
+    }
+    const size = pop.querySelector('[name="markerSize"]');
+    const v = Number(s.markerSize) || display.MARKER_SIZE.default;
+    if (document.activeElement !== size) size.value = String(v);
+    const { min, max } = display.MARKER_SIZE;
+    size.style.setProperty('--fill', `${((v - min) / (max - min)) * 100}%`);
+    pop.querySelector('.eg-size-out').textContent = `${v.toFixed(1)}×`;
+  }
+
+  // Photo of the selected airframe. Loaded once per selection so feed refreshes don't flicker it.
+  function loadPhoto(ac) {
+    const hex = ac.hex;
+    photoEl.className = 'eg-photo is-loading';
+    photoEl.innerHTML = '';
+    photoFor(hex, ac.registration).then((ph) => {
+      if (shownHex !== hex) return;
+      if (!ph) {
+        photoEl.className = 'eg-photo is-none';
+        photoEl.innerHTML = `<span>No photo on file for this aircraft</span>`;
+        return;
+      }
+      photoEl.innerHTML = `
+        <a href="${esc(ph.link)}" target="_blank" rel="noopener" title="View on Planespotters.net">
+          <img src="${esc(ph.src)}" alt="Photo of ${esc(ac.registration || ac.callsign || hex.toUpperCase())}" referrerpolicy="no-referrer">
+        </a>
+        <span class="eg-photo-credit">© ${esc(ph.photographer)} · Planespotters.net</span>`;
+      const img = photoEl.querySelector('img');
+      const done = () => { if (shownHex === hex) photoEl.className = 'eg-photo is-ready'; };
+      const fail = () => { if (shownHex === hex) photoEl.className = 'eg-photo is-none'; };
+      img.complete && img.naturalWidth ? done() : (img.onload = done, img.onerror = fail);
+    });
+  }
+
+  let shownHex = null;
+  let freshTimer;
+  let lastAc = null;
+  // The reticle matches the chase camera's default framing; once the user zooms, the plane
+  // no longer sits inside it, so it bows out until the next lock-on.
+  on(window, 'wheel', () => { if (root.classList.contains('is-tracking')) hud.classList.add('is-zoomed'); }, { passive: true });
+  on(window, 'touchmove', (e) => { if (e.touches.length > 1 && root.classList.contains('is-tracking')) hud.classList.add('is-zoomed'); }, { passive: true });
+  function renderTracking(s, changed) {
+    const hex = s.followHex || null;
+    // The globe also clears followHex when the plane leaves the feed or another plane is selected;
+    // closing the card always stops tracking.
+    if (hex && !s.selectedHex) return store.set({ followHex: null });
+    const wasTracking = root.classList.contains('is-tracking');
+    root.classList.toggle('is-tracking', !!hex);
+    hud.inert = !hex;
+    if (!hex) return;
+    if (!wasTracking || changed?.includes('followHex')) {
+      // Replay the lock-on animation for each new target.
+      hud.classList.remove('is-locking', 'is-zoomed');
+      void hud.offsetWidth;
+      hud.classList.add('is-locking');
+    }
+    const ac = (s.aircraft || []).find((a) => a.hex === hex);
+    hud.classList.toggle('is-lost', !ac);
+    if (!ac) return;
+    const fam = famById.get(ac.family);
+    hud.style.setProperty('--fam', fam ? `var(--fam-${fam.id})` : 'var(--accent)');
+    hud.querySelector('.eg-hud-body').innerHTML = hudHTML(ac, fam);
+  }
+
+  function renderDetails(s) {
+    const hex = s.selectedHex;
+    if (!hex) {
+      panel.classList.remove('is-open');
+      panel.inert = true;
+      shownHex = null;
+      lastAc = null;
+      return;
+    }
+    if (hex !== shownHex) lastAc = null;
+    const ac = (s.aircraft || []).find((a) => a.hex === hex);
+    if (ac) lastAc = ac;
+    const shown = ac || lastAc;
+    const fam = famById.get(shown?.family);
+    panel.classList.toggle('is-lost', !ac);
+    panel.style.setProperty('--fam', fam ? `var(--fam-${fam.id})` : 'var(--accent)');
+    panel.querySelector('.eg-details-body').innerHTML = shown
+      ? detailsHTML(shown, fam, !ac, s.followHex === hex)
+      : `<p class="eg-empty">This aircraft is no longer reporting. It has most likely landed or left receiver coverage.</p>`;
+    if (shownHex !== hex) {
+      panel.classList.remove('is-open');
+      void panel.offsetWidth; // replay the entrance animation for a new plane
+      shownHex = hex;
+      if (shown) loadPhoto(shown);
+      else photoEl.className = 'eg-photo is-none';
+      panel.classList.add('is-fresh');
+      clearTimeout(freshTimer);
+      freshTimer = setTimeout(() => panel.classList.remove('is-fresh'), 1000);
+    }
+    panel.classList.add('is-open');
+    panel.inert = !!s.followHex; // the card steps aside while tracking
+  }
+  // Keep "updated 4s ago" honest between feed polls.
+  const ageTimer = setInterval(() => {
+    const el = panel.querySelector('[data-seen]');
+    if (el) el.textContent = ago(Number(el.dataset.seen));
+  }, 1000);
+  cleanups.push(() => clearInterval(ageTimer), () => clearTimeout(freshTimer));
+
+  const unsub = [
+    store.subscribe(renderBar, ['aircraft', 'visibleFamilies', 'showTrails', 'spinSpeed', 'theme', 'filtersOpen']),
+    store.subscribe(renderDetails, ['selectedHex', 'aircraft', 'followHex']),
+    store.subscribe(renderTracking, ['followHex', 'selectedHex', 'aircraft']),
+    store.subscribe(renderPop, ['globeStyle', 'markerStyle', 'markerSize']),
+  ];
+  renderBar(store.get());
+  renderDetails(store.get());
+  renderTracking(store.get());
+
+  return {
+    destroy() {
+      unsub.forEach((u) => u());
+      cleanups.forEach((c) => c());
+      root.innerHTML = '';
+      root.classList.remove('eg-ui', 'filters-open', 'is-idle', 'is-paused');
+    },
+  };
+}
+
+// ---- templates --------------------------------------------------------------
+function template(families, spinMax) {
+  const groups = [...new Set(families.map((f) => f.group))];
+  const chip = (f) => `
+    <button class="eg-chip" type="button" data-family="${esc(f.id)}" aria-pressed="true"
+      style="--fam: var(--fam-${esc(f.id)}); --icon: url('${esc(f.icon)}')"
+      title="${esc(f.name)} (${esc(f.types.join(', '))})&#10;Shift-click to show only this model">
+      <span class="eg-glyph" aria-hidden="true"></span>
+      <span class="eg-chip-name">${esc(f.short)}</span>
+      <span class="eg-count">0</span>
+    </button>`;
+
+  return `
+  <div class="eg-bar" role="toolbar" aria-label="Globe filters">
+    <div class="eg-bar-inner">
+      <div class="eg-top">
+        <div class="eg-meta">
+          <span class="eg-title">Filters</span>
+          <span class="eg-shown"></span>
+          <button class="eg-link" type="button" data-act="all">Hide all</button>
+        </div>
+        <div class="eg-controls">
+          <button class="eg-toggle" type="button" data-act="trails" aria-pressed="true" title="Flight lines (L)">
+            ${ICONS.trail}<span>Flight lines</span><span class="eg-switch" aria-hidden="true"></span>
+          </button>
+
+          <div class="eg-spin">
+            <button class="eg-icon-btn" type="button" data-act="pause" aria-pressed="false">${ICONS.pause}</button>
+            <label>
+              <span class="eg-spin-head"><span class="eg-orbit" aria-hidden="true">${ICONS.globe}</span>Spin<output></output></span>
+              <input type="range" min="0" max="${spinMax}" step="0.05" aria-label="Globe spin speed">
+            </label>
+          </div>
+
+          <button class="eg-toggle eg-display-btn" type="button" data-act="display" aria-expanded="false" aria-haspopup="true" title="Globe style and aircraft markers" hidden>
+            ${ICONS.layers}<span>Display</span>
+          </button>
+
+          <button class="eg-theme" type="button" role="switch" data-act="theme" aria-checked="false" aria-label="Light mode">
+            <span class="eg-theme-seg">${ICONS.moon}<span>Dark</span></span>
+            <span class="eg-theme-seg">${ICONS.sun}<span>Light</span></span>
+          </button>
+
+          <button class="eg-icon-btn eg-collapse" type="button" data-act="collapse" title="Hide filters (F)" aria-label="Hide filters">${ICONS.chevronUp}</button>
+        </div>
+      </div>
+
+      <div class="eg-models">
+        ${groups.map((g) => `
+          <div class="eg-grp" style="--bu: var(--bu-${esc(g.toLowerCase())}, var(--accent))">
+            <button class="eg-grp-label" type="button" data-group="${esc(g)}" title="Show or hide all ${esc(g.toLowerCase())} aircraft">${esc(g)}</button>
+            <div class="eg-chips">${families.filter((f) => f.group === g).map(chip).join('')}</div>
+          </div>`).join('')}
+      </div>
+    </div>
+  </div>
+
+  <button class="eg-fab" type="button" title="Show filters (F)" aria-label="Show filters">
+    ${ICONS.sliders}<span>Filters</span><span class="eg-fab-count"></span>
+  </button>
+
+  <div class="eg-pop" role="dialog" aria-label="Display options" inert></div>
+
+  <div class="eg-track" aria-live="polite" inert>
+    <div class="eg-letterbox eg-letterbox-top" aria-hidden="true"></div>
+    <div class="eg-letterbox eg-letterbox-bottom" aria-hidden="true"></div>
+    <div class="eg-vignette" aria-hidden="true"></div>
+    <div class="eg-reticle" aria-hidden="true"><i></i><i></i><i></i><i></i><span class="eg-scan"></span></div>
+    <div class="eg-hud">
+      <div class="eg-hud-body"></div>
+      <button class="eg-hud-stop" type="button" data-act="untrack">${ICONS.close}<span>Stop tracking</span><kbd>Esc</kbd></button>
+    </div>
+  </div>
+
+  <aside class="eg-details" aria-label="Aircraft details" inert>
+    <button class="eg-close eg-icon-btn" type="button" aria-label="Close details (Esc)">${ICONS.close}</button>
+    <figure class="eg-photo"></figure>
+    <div class="eg-details-body"></div>
+  </aside>`;
+}
+
+function hudHTML(a, fam) {
+  const vr = a.vrateFpm;
+  const trend = vr == null || Math.abs(vr) < 200 ? 'level' : vr > 0 ? 'climb' : 'descend';
+  return `
+    <div class="eg-hud-id">
+      <span class="eg-hud-kicker"><span class="eg-hud-rec" aria-hidden="true"></span>Tracking</span>
+      <strong>${esc(a.callsign || a.registration || a.hex.toUpperCase())}</strong>
+      <span class="eg-hud-sub">${esc([fam?.name, a.operator].filter(Boolean).join(' · '))}</span>
+    </div>
+    ${a.origin || a.destination ? `<div class="eg-hud-route">${esc(a.origin || '—')}<i aria-hidden="true"></i>${esc(a.destination || '—')}</div>` : ''}
+    <dl class="eg-hud-stats">
+      <div><dt>Alt</dt><dd>${a.onGround ? 'GND' : `${num(a.altFt)}<small>ft</small>`}</dd></div>
+      <div><dt>Spd</dt><dd>${num(a.gsKt)}<small>kt</small></dd></div>
+      <div><dt>Hdg</dt><dd>${a.track == null ? '—' : `${String(Math.round(a.track)).padStart(3, '0')}°`}</dd></div>
+      <div><dt>V/S</dt><dd class="eg-vr" data-trend="${trend}">${vr == null ? '—' : `${ICONS.arrow}${num(Math.abs(vr))}`}</dd></div>
+    </dl>`;
+}
+
+function popTemplate({ GLOBE_STYLES, MARKER_STYLES, MARKER_SIZE }) {
+  const opt = (key, o, extra = '') => `
+    <button type="button" role="radio" aria-checked="false" data-key="${key}" data-val="${esc(o.id)}" title="${esc(o.hint || o.label)}"${extra}>
+      ${key === 'globeStyle' ? `<span class="eg-swatch" data-style="${esc(o.id)}" aria-hidden="true"></span>` : `<span class="eg-mark" data-mark="${esc(o.id)}" aria-hidden="true"></span>`}
+      <span>${esc(o.label)}</span>
+    </button>`;
+  return `
+    <section>
+      <h3 class="eg-pop-label">Globe style</h3>
+      <div class="eg-pop-grid" role="radiogroup" aria-label="Globe style">${GLOBE_STYLES.map((o) => opt('globeStyle', o)).join('')}</div>
+    </section>
+    <section>
+      <h3 class="eg-pop-label">Aircraft markers</h3>
+      <div class="eg-pop-seg" style="--n:${MARKER_STYLES.length}" role="radiogroup" aria-label="Aircraft markers">${MARKER_STYLES.map((o) => opt('markerStyle', o)).join('')}</div>
+    </section>
+    <section>
+      <h3 class="eg-pop-label">Marker size <output class="eg-size-out"></output></h3>
+      <input class="eg-range" type="range" name="markerSize" min="${MARKER_SIZE.min}" max="${MARKER_SIZE.max}" step="${MARKER_SIZE.step}" aria-label="Aircraft marker size">
+    </section>`;
+}
+
+function detailsHTML(a, fam, lost, tracking) {
+  const emerg = EMERGENCY[a.squawk];
+  const vr = a.vrateFpm;
+  const trend = vr == null || Math.abs(vr) < 200 ? 'level' : vr > 0 ? 'climb' : 'descend';
+  const title = a.callsign || a.registration || a.hex.toUpperCase();
+  const sub = [a.operator, a.callsign && a.registration].filter(Boolean).map(esc).join(' · ');
+  const route = a.origin || a.destination
+    ? `<div class="eg-route">
+        <span class="eg-apt"><small>From</small>${esc(a.origin || '—')}</span>
+        <span class="eg-route-line" aria-hidden="true"><i></i><span class="eg-route-plane">${ICONS.plane}</span></span>
+        <span class="eg-apt eg-apt-to"><small>To</small>${esc(a.destination || '—')}</span>
+      </div>`
+    : '';
+  return `
+    <header class="eg-d-head">
+      <div class="eg-d-badge" aria-hidden="true">
+        <span class="eg-glyph" style="--icon: url('${esc(fam?.icon || '')}'); --rot: ${a.track ?? 0}deg"></span>
+      </div>
+      <div class="eg-d-titles">
+        <p class="eg-d-kicker">${esc(typeName(a.typeCode) || fam?.name || 'Business jet')}</p>
+        <h2 class="eg-d-title">${esc(title)}</h2>
+        ${sub ? `<p class="eg-d-sub">${sub}</p>` : ''}
+      </div>
+    </header>
+    ${lost ? `<p class="eg-alert eg-alert-muted">Signal lost. Showing the last known position.</p>` : ''}
+    ${emerg ? `<p class="eg-alert" role="alert">Squawk ${esc(a.squawk)} · ${emerg}</p>` : ''}
+    ${route}
+    <button class="eg-track-btn" type="button" data-act="${tracking ? 'untrack' : 'track'}" aria-pressed="${tracking}"${lost ? ' disabled' : ''}>
+      <span class="eg-track-ic" aria-hidden="true">${ICONS.target}</span>
+      <span>${tracking ? 'Stop tracking' : 'Track aircraft'}</span>
+    </button>
+    <div class="eg-hero">
+      <div class="eg-gauge">
+        <span class="eg-gauge-label">Altitude</span>
+        <span class="eg-gauge-value">${a.onGround ? 'Ground' : `${num(a.altFt)}<small> ft</small>`}</span>
+        <span class="eg-meter" style="--v:${clamp((a.altFt || 0) / 45000)}"></span>
+      </div>
+      <div class="eg-gauge">
+        <span class="eg-gauge-label">Ground speed</span>
+        <span class="eg-gauge-value">${num(a.gsKt)}<small> kt</small></span>
+        <span class="eg-meter" style="--v:${clamp((a.gsKt || 0) / 520)}"></span>
+      </div>
+    </div>
+    <dl class="eg-stats">
+      <div><dt>Heading</dt><dd><span class="eg-compass" style="--rot:${a.track ?? 0}deg" aria-hidden="true"></span>${a.track == null ? '—' : `${Math.round(a.track)}°`}</dd></div>
+      <div><dt>Vertical</dt><dd class="eg-vr" data-trend="${trend}">${vr == null ? '—' : `${ICONS.arrow}${num(Math.abs(vr))}<small> fpm</small>`}</dd></div>
+      <div><dt>Registration</dt><dd class="eg-mono">${esc(a.registration || '—')}</dd></div>
+      <div><dt>Type</dt><dd class="eg-mono">${esc(a.typeCode || '—')}</dd></div>
+      <div><dt>Squawk</dt><dd class="eg-mono">${esc(a.squawk || '—')}</dd></div>
+      <div><dt>ICAO hex</dt><dd class="eg-mono">${esc(a.hex.toUpperCase())}</dd></div>
+      <div class="eg-wide"><dt>Position</dt><dd class="eg-mono">${coord(a.lat, 'N', 'S')}&ensp;${coord(a.lon, 'E', 'W')}</dd></div>
+    </dl>
+    <footer class="eg-d-foot">
+      <span>Updated <span data-seen="${a.seenAt || ''}">${ago(a.seenAt)}</span></span>
+      <a href="https://globe.adsb.lol/?icao=${encodeURIComponent(a.hex)}" target="_blank" rel="noopener">Open in adsb.lol ${ICONS.external}</a>
+    </footer>`;
+}
+
+// ---- helpers ----------------------------------------------------------------
+// globe.gl autoRotateSpeed 2.0 is one revolution per 30 s at 60 fps, so a revolution takes 60/speed s.
+function spinLabel(speed) {
+  if (!speed) return 'Paused';
+  const sec = 60 / speed;
+  return sec >= 100 ? `${(sec / 60).toFixed(sec >= 600 ? 0 : 1)} min/rev` : `${Math.round(sec)} s/rev`;
+}
+const num = (v) => (v == null || Number.isNaN(v) ? '—' : Math.round(v).toLocaleString());
+const coord = (v, pos, neg) => (v == null ? '—' : `${Math.abs(v).toFixed(3)}°${v >= 0 ? pos : neg}`);
+function ago(t) {
+  if (!t) return '—';
+  const s = Math.max(0, Math.round((Date.now() - t) / 1000));
+  return s < 3 ? 'just now' : s < 60 ? `${s}s ago` : `${Math.round(s / 60)}m ago`;
+}
+const clamp = (v) => Math.max(0.02, Math.min(1, v));
+function bump(el) {
+  el.classList.remove('bump');
+  void el.offsetWidth;
+  el.classList.add('bump');
+}
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}

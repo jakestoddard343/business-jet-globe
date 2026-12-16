@@ -1,0 +1,147 @@
+/* Theme tokens. A neutral look that belongs to no manufacturer: midnight navy and slate,
+   with a cool sky-blue accent. Each manufacturer gets one hue (the --bu-* tokens) and each
+   family a shade of it (--fam-*), so the globe reads by maker first and model second.
+   Type: Archivo (variable width) for titles and body, JetBrains Mono for numbers. */
+:root {
+  /* Palette */
+  --ink: #0b1324;            /* midnight */
+  --navy: #13213f;
+  --sky: #5aa9ff;
+  --slate-01: #e6ebf2;
+  --slate-02: #a9b4c4;
+  --slate-03: #5f6b7d;
+  --slate-04: #1f2937;
+
+  /* Aliases kept for component CSS written against the original token names. */
+  --deep-blue: var(--ink);
+  --blue-2728: #2f6fd1;
+  --gray-01: var(--slate-01);
+  --gray-02: var(--slate-02);
+  --gray-03: var(--slate-03);
+  --gray-04: var(--slate-04);
+
+  --brand: #2a5bd7;
+  --brand-bright: #4d86ff;
+  --brand-glow: rgba(77, 134, 255, 0.45);
+
+  /* Manufacturer colours (filter groups). */
+  --bu-textron: #f4b740;
+  --bu-bombardier: #ff7a6b;
+  --bu-gulfstream: #5ec8f2;
+  --bu-dassault: #b9a2ff;
+  --bu-embraer: #3fd6b4;
+  --bu-other: #d4dbe6;
+
+  --font-sans: 'Archivo', Arial, sans-serif;
+  --font-display: 'Archivo', Arial Narrow, Arial, sans-serif;
+  --font-display-stretch: 75%;
+  --font-sub-stretch: 85%;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --radius: 4px;
+  --radius-sm: 2px;
+  --diagonal: 60deg;
+  --blur: 18px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur: 280ms;
+
+  /* Aircraft colour = manufacturer; a shade step per family within it. */
+  --fam-citation: #f4b740;
+  --fam-citationmid: #ffd27a;
+  --fam-hawker: #d99a1e;
+  --fam-learjet: #ff9d91;
+  --fam-challenger: #ff7a6b;
+  --fam-global: #e8544a;
+  --fam-gulfstreammid: #9adcf7;
+  --fam-gulfstream: #5ec8f2;
+  --fam-gulfstreamulr: #2fa6dc;
+  --fam-falcon: #b9a2ff;
+  --fam-phenom100: #8ff0d8;
+  --fam-phenom300: #3fd6b4;
+  --fam-praetor: #22b897;
+  --fam-legacy: #149a7d;
+  --fam-pc24: #eef2f7;
+  --fam-hondajet: #c3ccd9;
+  --fam-vlj: #9aa6b8;
+  --fam-classic: #7d899c;
+}
+
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #050a16;
+  --bg-gradient: radial-gradient(120% 90% at 50% 55%, #1a2b52 0%, #0f1a33 34%, #080f20 62%, #03060f 100%);
+  --surface: rgba(19, 33, 63, 0.6);
+  --surface-strong: var(--brand);
+  --border: rgba(169, 180, 196, 0.2);
+  --text: #ffffff;
+  --text-muted: var(--slate-02);
+  --accent: var(--sky);
+  --ok: #3fd6b4;
+  --warn: #f4b740;
+  --danger: #ff6b5e;
+  --shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+
+  --globe-ocean: #08112a;
+  --globe-land: #3a5a9e;
+  --globe-atmosphere: #4d86ff;
+  /* Flight lines: transparent navy fading in to sky blue; white-gold for the selected jet. */
+  --trail: rgba(90, 169, 255, 0.6);
+  --trail-start: rgba(42, 91, 215, 0);
+  --trail-end: rgba(90, 169, 255, 0.9);
+  --trail-lilac: #ffe08a;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: var(--slate-01);
+  --bg-gradient: radial-gradient(120% 90% at 50% 55%, #ffffff 0%, #eef2f7 40%, #e2e8f0 100%);
+  --surface: rgba(255, 255, 255, 0.75);
+  --surface-strong: var(--brand);
+  --border: rgba(19, 33, 63, 0.14);
+  --text: var(--ink);
+  --text-muted: var(--slate-03);
+  --accent: #1f6fe0;
+  --ok: #0f9d7f;
+  --warn: #b7800c;
+  --danger: #d6453a;
+  --shadow: 0 18px 40px rgba(11, 19, 36, 0.14);
+
+  --globe-ocean: #f4f7fb;
+  --globe-land: #2a4a8a;
+  --globe-atmosphere: #9ab8e6;
+  --trail: rgba(42, 91, 215, 0.5);
+  --trail-start: rgba(42, 91, 215, 0);
+  --trail-end: rgba(31, 111, 224, 0.9);
+  --trail-lilac: #c27a00;
+
+  --bu-textron: #b7800c;
+  --bu-bombardier: #d6453a;
+  --bu-gulfstream: #1b88bf;
+  --bu-dassault: #6c4fd8;
+  --bu-embraer: #0f9d7f;
+  --bu-other: #5f6b7d;
+
+  /* Pale shades need depth to read on white. */
+  --fam-citation: #b7800c;
+  --fam-citationmid: #9a6a00;
+  --fam-hawker: #c98a10;
+  --fam-learjet: #e0604f;
+  --fam-challenger: #d6453a;
+  --fam-global: #a92f26;
+  --fam-gulfstreammid: #3aa3d6;
+  --fam-gulfstream: #1b88bf;
+  --fam-gulfstreamulr: #0f6a98;
+  --fam-falcon: #6c4fd8;
+  --fam-phenom100: #19b08f;
+  --fam-phenom300: #0f9d7f;
+  --fam-praetor: #0b8269;
+  --fam-legacy: #086652;
+  --fam-pc24: #44505f;
+  --fam-hondajet: #5f6b7d;
+  --fam-vlj: #788499;
+  --fam-classic: #8d97a8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur: 0ms; }
+}

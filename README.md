@@ -1,0 +1,53 @@
+# Business Jets Live
+
+Every business jet in the air right now, on a spinning 3D globe. Built as an always-on
+display and a public website. Static site, no build step, hosted on Vercel.
+
+Covers purpose-built business jets from Textron (Citation, Hawker, Beechjet), Bombardier
+(Learjet, Challenger, Global), Gulfstream, Dassault (Falcon), Embraer (Phenom, Praetor,
+Legacy), Pilatus, Honda, Cirrus, Eclipse and others: 85 ICAO type codes in
+[`src/shared/models.js`](src/shared/models.js). Airliners and airliner-based bizliners
+(BBJ, ACJ, Lineage) are left out, as is anything adsb.lol flags as military and any jet
+on the ground.
+
+Flight data: [adsb.lol](https://adsb.lol), licensed ODbL. Photos: planespotters.net.
+
+## Run locally
+
+The live feed goes through the relay functions in `api/`, so run it with the Vercel CLI:
+
+```sh
+npx vercel dev            # then open http://localhost:3000
+```
+
+Or serve the static files and use synthetic flights:
+
+```sh
+python3 -m http.server 8080   # then open http://localhost:8080/?demo=1
+```
+
+## URL options
+
+| param | example | effect |
+|---|---|---|
+| `kiosk` | `?kiosk=1` | hides all controls and the cursor, for wall displays |
+| `theme` | `?theme=light` | `light` or `dark` |
+| `spin` | `?spin=0.8` | globe spin speed, `0` stops it (max 3) |
+| `trails` | `?trails=0` | start with flight lines off |
+| `globe` | `?globe=satellite` | `dots`, `vector`, `satellite`, `night`, `wireframe` or `glass` |
+| `markers` | `?markers=dot` | `icon`, `model`, `triangle` or `dot` |
+| `size` | `?size=1.4` | marker size, 0.6 to 2 |
+| `demo` | `?demo=1` | synthetic flights, no network |
+
+Settings changed in the UI are remembered in the browser.
+
+## Structure
+
+See [CONTRACT.md](CONTRACT.md) for the module layout and interfaces. Silhouettes are
+generated: edit `src/globe/icons.js`, then run `node src/globe/build-icons.mjs`.
+
+## Deploy
+
+One Vercel project linked to this repo serves both the site and the relay
+(`api/v2.js` proxies adsb.lol's `/v2` API, which sends no CORS headers; `api/tracks.js`
+returns recent tracks so flight lines appear on load). Every push to `main` redeploys.
