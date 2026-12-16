@@ -18,8 +18,8 @@ import AIRPORT_ROWS from './_data/airports.js';
 
 export const maxDuration = 15;
 
-const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS' };
-const UA = { 'User-Agent': 'business-jet-globe (vercel relay)' };
+export const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS' };
+export const UA = { 'User-Agent': 'business-jet-globe (vercel relay)' };
 const HEX_RE = /^[0-9a-f]{6}$/;
 const MAX_MATCH_KM = 25;          // a leg that starts further than this from any airport isn't matched
 const LOW_START_FT = 4000;        // a trace whose first point is this low counts as a take-off
@@ -27,7 +27,7 @@ const AREA_KM = 60;               // airports this close together count as one d
 const DESCENT_FPM = -400;         // sinking faster than this counts as descending
 const MAX_GUESS_FT = 24000;       // above this, a descent may be a step down, not an approach
 
-const airports = () => AIRPORT_ROWS;
+export const airports = () => AIRPORT_ROWS;
 
 export function OPTIONS() {
   return new Response(null, { headers: CORS });
@@ -71,7 +71,7 @@ export async function GET(request) {
 // Landing history built daily by scripts/build_history.py into data/history/, served as static
 // files by this same deployment. Missing files (no history yet) just mean no history.
 const historyCache = new Map();   // file → { at, promise }
-function history(request, file) {
+export function history(request, file) {
   const hit = historyCache.get(file);
   if (hit && Date.now() - hit.at < 30 * 60_000) return hit.promise;
   const promise = fetch(new URL(`/data/history/${file}`, request.url), { signal: AbortSignal.timeout(3000) })
@@ -127,6 +127,30 @@ export function legStart(trace) {
  * @returns {{ code, iata, name, city, country, lat, lon, distanceKm, p }[]} best first, at most 5
  */
 export function destinations(trace, legStartIndex = 0, rangeLimitKm = 7500, hist = {}) {
+  const scored = scoreAirports(trace, legStartIndex, rangeLimitKm, hist);
+  if (!scored.length) return [];
+
+  // Far from the destination the heading points at a metro area more than at one airport, so
+  // airports within AREA_KM of a likelier one are grouped under it: `p` is the whole area's
+  // chance, `pAirport` the lead airport's own, and `nearby` how many others the area holds.
+  const areas = [];
+  for (const x of scored.slice(0, 400)) {
+    const area = areas.find((g) => haversineKm(g.a[5], g.a[6], x.a[5], x.a[6]) <= AREA_KM);
+    if (area) { area.p += x.p; area.nearby += 1; } else areas.push({ ...x, pAirport: x.p, nearby: 0 });
+  }
+  areas.sort((x, y) => y.p - x.p);
+  return areas.slice(0, 5).map(({ a, km, p, pAirport, nearby }) => {
+    const [code, iata, name, city, country, aLat, aLon] = a;
+    return { code, iata, name, city, country, lat: aLat, lon: aLon, distanceKm: Math.round(km),
+      p: Math.round(p * 100), pAirport: Math.round(pAirport * 100), nearby };
+  }).filter((c) => c.p >= 1);
+}
+
+/**
+ * Every candidate airport for the jet's current leg, best first: { a (airport row), km, ll, p }
+ * with p summing to 1. See destinations() for what the score weighs.
+ */
+export function scoreAirports(trace, legStartIndex = 0, rangeLimitKm = 7500, hist = {}) {
   const rows = (Array.isArray(trace?.trace) ? trace.trace : []).filter((r) => Number.isFinite(r[1]) && Number.isFinite(r[2]));
   const now = rows[rows.length - 1];
   if (!now || now[3] === 'ground') return [];
@@ -198,21 +222,7 @@ export function destinations(trace, legStartIndex = 0, rangeLimitKm = 7500, hist
   const max = scored[0].ll;
   const total = scored.reduce((sum, x) => sum + Math.exp(x.ll - max), 0);
   for (const x of scored) x.p = Math.exp(x.ll - max) / total;
-
-  // Far from the destination the heading points at a metro area more than at one airport, so
-  // airports within AREA_KM of a likelier one are grouped under it: `p` is the whole area's
-  // chance, `pAirport` the lead airport's own, and `nearby` how many others the area holds.
-  const areas = [];
-  for (const x of scored.slice(0, 400)) {
-    const area = areas.find((g) => haversineKm(g.a[5], g.a[6], x.a[5], x.a[6]) <= AREA_KM);
-    if (area) { area.p += x.p; area.nearby += 1; } else areas.push({ ...x, pAirport: x.p, nearby: 0 });
-  }
-  areas.sort((x, y) => y.p - x.p);
-  return areas.slice(0, 5).map(({ a, km, p, pAirport, nearby }) => {
-    const [code, iata, name, city, country, aLat, aLon] = a;
-    return { code, iata, name, city, country, lat: aLat, lon: aLon, distanceKm: Math.round(km),
-      p: Math.round(p * 100), pAirport: Math.round(pAirport * 100), nearby };
-  }).filter((c) => c.p >= 1);
+  return scored;
 }
 
 // Published maximum range in nautical miles by ICAO type code (rounded; real legs are shorter
@@ -232,11 +242,11 @@ const RANGE_NM = {
   HDJT: 1400, PC24: 2000, SF50: 1300, EA50: 1100, SJ30: 2500,
   WW24: 2700, SBR1: 2000, SBR2: 2000, HFB3: 1300, L29A: 2400, L29B: 2700,
 };
-const rangeKm = (type) => (RANGE_NM[type] ?? 4000) * 1.852;
+export const rangeKm = (type) => (RANGE_NM[type] ?? 4000) * 1.852;
 
 // Airports with the most business-jet traffic (FBO hubs), by ICAO code. A hand-made list; it
 // only nudges the ranking, so a missing airport still shows up when the heading points at it.
-const BIZJET_HUBS = new Set((
+export const BIZJET_HUBS = new Set((
   'KTEB KHPN KVNY KDJT KFXE KOPF KMMU KDAL KHOU KAPA KASE KEGE KSDL KLAS KBCT KSNA KCRQ KPDK KBED ' +
   'KACK KMVY KMDW KPWK KADS KSAN KSJC KOAK KBFI KSUA KAPF KMIA KFLL KIAD KDCA KBOS KATL KSFO KLAX ' +
   'KSMO KBUR KTRM KPSP KSUN KJAC KBZN KTEX KHDN KSBA KMRY KAUS KSAT KIAH KBNA KCLT KTPA KSRQ KSLC ' +
@@ -257,18 +267,18 @@ function airportPrior(a, totals, maxTotal) {
 }
 
 /** Bearing of travel at the end of the great circle from point 1 to point 2. */
-function finalBearing(lat1, lon1, lat2, lon2) {
+export function finalBearing(lat1, lon1, lat2, lon2) {
   return (bearing(lat2, lon2, lat1, lon1) + 180) % 360;
 }
 
-function bearing(lat1, lon1, lat2, lon2) {
+export function bearing(lat1, lon1, lat2, lon2) {
   const rad = Math.PI / 180;
   const y = Math.sin((lon2 - lon1) * rad) * Math.cos(lat2 * rad);
   const x = Math.cos(lat1 * rad) * Math.sin(lat2 * rad) - Math.sin(lat1 * rad) * Math.cos(lat2 * rad) * Math.cos((lon2 - lon1) * rad);
   return (Math.atan2(y, x) / rad + 360) % 360;
 }
 
-const angleDiff = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
+export const angleDiff = (a, b) => Math.abs(((a - b + 540) % 360) - 180);
 
 export function nearestAirport(lat, lon) {
   let best = null;
@@ -282,7 +292,7 @@ export function nearestAirport(lat, lon) {
   return { code, iata, name, city, country, lat: aLat, lon: aLon, distanceKm: Math.round(bestKm * 10) / 10 };
 }
 
-function haversineKm(lat1, lon1, lat2, lon2) {
+export function haversineKm(lat1, lon1, lat2, lon2) {
   const rad = Math.PI / 180;
   const dLat = (lat2 - lat1) * rad;
   const dLon = (lon2 - lon1) * rad;
@@ -290,7 +300,7 @@ function haversineKm(lat1, lon1, lat2, lon2) {
   return 12742 * Math.asin(Math.sqrt(h));
 }
 
-function json(body, status, cacheControl) {
+export function json(body, status, cacheControl) {
   return new Response(JSON.stringify(body), {
     status,
     headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': cacheControl },

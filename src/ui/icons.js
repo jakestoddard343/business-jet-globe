@@ -9,6 +9,7 @@ export const ICONS = {
   chevronUp: svg('<path d="M6 15l6-6 6 6"/>'),
   sliders: svg('<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>'),
   trail: svg('<path d="M3 18c4-1 5-7 9-8s5.5 2 9-3" stroke-dasharray="2.2 2.6"/><circle cx="20.5" cy="7" r="1.8" fill="currentColor" stroke="none"/>'),
+  airport: svg('<path d="M12 3l7 9-7 9-7-9z"/><circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/>'),
   layers: svg('<path d="M12 3.5l8.5 4.5-8.5 4.5L3.5 8z"/><path d="M3.5 12l8.5 4.5 8.5-4.5"/><path d="M3.5 16l8.5 4.5 8.5-4.5"/>'),
   target: svg('<circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/>'),
   globe: svg('<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.8 5.2 3.8 8.5s-1.2 6.1-3.8 8.5c-2.6-2.4-3.8-5.2-3.8-8.5S9.4 5.9 12 3.5z"/>'),

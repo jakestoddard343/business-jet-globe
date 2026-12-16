@@ -66,6 +66,8 @@ materials, which should read `getThemeColors()` from `src/shared/store.js`.
 | `visibleFamilies` | `Set<string>` | ui | model ids currently shown (the leaves of make → size → model) |
 | `showTrails` | `boolean` | ui | flight lines on/off |
 | `selectedHex` | `string\|null` | globe (click), ui (close) | aircraft in the details panel |
+| `showAirports` | `boolean` | ui (Airports toggle, A key, `?airports=1`) | draw airports from `data/airports-map.json` (persisted) |
+| `selectedAirport` | `string\|null` | globe (click an airport), ui (close), `?airport=KTEB` | airport board in the details panel; cleared when a plane is selected |
 | `theme` | `'dark'\|'light'` | ui | colour theme; main.js mirrors it to `<html data-theme>` |
 | `spinSpeed` | `number` | ui | globe auto-rotate speed, 0 = stopped, default from config |
 | `filtersOpen` | `boolean` | ui | filter bar expanded |

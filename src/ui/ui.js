@@ -3,7 +3,7 @@
 import { FAMILIES, MAKES, CATEGORIES, typeName } from '../shared/models.js';
 import { ICONS } from './icons.js';
 import { photoFor } from './photos.js';
-import { ownerFor, flightFor } from './lookups.js';
+import { ownerFor, flightFor, getBoard } from './lookups.js';
 
 const EMERGENCY = { '7500': 'Hijack', '7600': 'Radio failure', '7700': 'General emergency' };
 // Short chip labels; the full label from models.js is used in tooltips and the details panel.
@@ -177,6 +177,7 @@ export function createUI(root, store, config = {}) {
     } else if (act === 'all') {
       store.set({ visibleFamilies: families.every((f) => vis.has(f.id)) ? new Set() : allIds() });
     } else if (act === 'trails') store.set({ showTrails: !store.get().showTrails });
+    else if (act === 'airports') toggleAirports();
     else if (act === 'theme') toggleTheme();
     else if (act === 'pause') toggleSpin();
     else if (act === 'display') setPop(!pop.classList.contains('is-open'));
@@ -196,7 +197,11 @@ export function createUI(root, store, config = {}) {
     if (v > 0) lastSpin = v;
     store.set({ spinSpeed: v });
   });
-  on($('.eg-close'), 'click', () => store.set({ selectedHex: null, followHex: null }));
+  on($('.eg-close'), 'click', () => store.set({ selectedHex: null, followHex: null, selectedAirport: null }));
+  const toggleAirports = () => {
+    const on = !store.get().showAirports;
+    store.set(on ? { showAirports: true } : { showAirports: false, selectedAirport: null });
+  };
 
   // Track aircraft: the globe flies a follow camera on `followHex`; the UI adds the cinematic layer.
   const hud = $('.eg-track');
@@ -218,8 +223,10 @@ export function createUI(root, store, config = {}) {
     else if (k === 'escape' && pop.classList.contains('is-open')) setPop(false);
     else if (k === 'escape' && store.get().followHex) stopTracking();
     else if (k === 'escape' && store.get().selectedHex) store.set({ selectedHex: null });
+    else if (k === 'escape' && store.get().selectedAirport) store.set({ selectedAirport: null });
     else if (k === 'f') store.set({ filtersOpen: !store.get().filtersOpen });
     else if (k === 'l') store.set({ showTrails: !store.get().showTrails });
+    else if (k === 'a') toggleAirports();
     else if (k === 't') toggleTheme();
     else if (k === ' ' && !e.target.closest?.('button, a')) {
       e.preventDefault();
@@ -289,6 +296,7 @@ export function createUI(root, store, config = {}) {
     fab.querySelector('.eg-fab-count').textContent = allOn ? '' : `${vis.size}/${families.length}`;
 
     $('[data-act="trails"]').setAttribute('aria-pressed', String(!!s.showTrails));
+    $('[data-act="airports"]').setAttribute('aria-pressed', String(!!s.showAirports));
 
     const speed = Number(s.spinSpeed) || 0;
     if (document.activeElement !== spin) spin.value = String(speed);
@@ -432,8 +440,52 @@ export function createUI(root, store, config = {}) {
     }
   }
 
+  // Airport board: on the ground, departures and likely arrivals from /api/airport, refreshed
+  // every two minutes while the airport is selected.
+  let shownAirport = null;
+  let board = null;           // { code, data | null, error }
+  let boardTimer;
+  function loadBoard(code) {
+    getBoard(code, config.apiBase || '').then((data) => {
+      if (store.get().selectedAirport !== code) return;
+      board = { code, data, error: data ? null : 'unavailable' };
+      renderDetails(store.get());
+    });
+  }
+  function renderAirport(s) {
+    const code = s.selectedAirport;
+    if (code !== shownAirport) {
+      shownAirport = code;
+      board = { code, data: null, error: null };
+      loadBoard(code);
+      clearInterval(boardTimer);
+      boardTimer = setInterval(() => (store.get().selectedAirport === code ? loadBoard(code) : clearInterval(boardTimer)), 120_000);
+      panel.classList.remove('is-open');
+      void panel.offsetWidth;
+      photoEl.className = 'eg-photo is-none';
+    }
+    panel.classList.add('is-airport');
+    panel.classList.remove('is-lost');
+    panel.style.setProperty('--fam', 'var(--accent)');
+    panel.querySelector('.eg-details-body').innerHTML = airportHTML(code, board?.code === code ? board : null, s.aircraft || []);
+    panel.classList.add('is-open');
+    panel.inert = false;
+  }
+  on(panel, 'click', (e) => {
+    const row = e.target.closest('[data-pick-hex]');
+    if (row) store.set({ selectedHex: row.dataset.pickHex, selectedAirport: null });
+  });
+
   function renderDetails(s) {
     const hex = s.selectedHex;
+    if (!hex && s.selectedAirport) {
+      shownHex = null;
+      lastAc = null;
+      return renderAirport(s);
+    }
+    shownAirport = null;
+    clearInterval(boardTimer);
+    panel.classList.remove('is-airport');
     if (!hex) {
       panel.classList.remove('is-open');
       panel.inert = true;
@@ -473,8 +525,8 @@ export function createUI(root, store, config = {}) {
   cleanups.push(() => clearInterval(ageTimer), () => clearTimeout(freshTimer));
 
   const unsub = [
-    store.subscribe(renderBar, ['aircraft', 'visibleFamilies', 'showTrails', 'spinSpeed', 'theme', 'filtersOpen']),
-    store.subscribe(renderDetails, ['selectedHex', 'aircraft', 'followHex']),
+    store.subscribe(renderBar, ['aircraft', 'visibleFamilies', 'showTrails', 'showAirports', 'spinSpeed', 'theme', 'filtersOpen']),
+    store.subscribe(renderDetails, ['selectedHex', 'selectedAirport', 'aircraft', 'followHex']),
     store.subscribe(renderTracking, ['followHex', 'selectedHex', 'aircraft']),
     store.subscribe(renderPop, ['globeStyle', 'markerStyle', 'markerSize']),
   ];
@@ -508,6 +560,9 @@ function template(families, spinMax) {
         <div class="eg-controls">
           <button class="eg-toggle" type="button" data-act="trails" aria-pressed="true" title="Flight lines (L)">
             ${ICONS.trail}<span>Flight lines</span><span class="eg-switch" aria-hidden="true"></span>
+          </button>
+          <button class="eg-toggle" type="button" data-act="airports" aria-pressed="false" title="Airports (A). Click an airport for its departures and arrivals.">
+            ${ICONS.airport}<span>Airports</span><span class="eg-switch" aria-hidden="true"></span>
           </button>
 
           <div class="eg-spin">
@@ -712,6 +767,51 @@ function detailsHTML(a, fam, lost, tracking, extras = {}) {
       <a href="https://globe.adsb.lol/?icao=${encodeURIComponent(a.hex)}" target="_blank" rel="noopener">Open in adsb.lol ${ICONS.external}</a>
     </footer>`;
 }
+
+/** The airport board in the details panel. */
+function airportHTML(code, board, aircraft) {
+  const d = board?.data;
+  const apt = d?.airport;
+  const live = new Set(aircraft.map((a) => a.hex));
+  const jetName = (j) => j.flight || j.reg || j.hex.toUpperCase();
+  const kind = (j) => esc(typeName(j.type) || j.type || '');
+  const row = (j, right, extra = '') => `
+    <li><button type="button" class="eg-brd-row" data-pick-hex="${esc(j.hex)}"${live.has(j.hex) ? '' : ' disabled title="Not on the map right now"'}>
+      <span class="eg-brd-id"><b>${esc(jetName(j))}${j.reg && j.flight && j.reg !== j.flight ? ` <small>${esc(j.reg)}</small>` : ''}</b><small>${[kind(j), extra].filter(Boolean).join(' · ')}</small></span>
+      <span class="eg-brd-right">${right}</span>
+    </button></li>`;
+  const section = (title, list, empty, render) => `
+    <section class="eg-brd">
+      <p class="eg-guess-head">${title} <span>· ${list.length}</span></p>
+      ${list.length ? `<ol>${list.map(render).join('')}</ol>` : `<p class="eg-brd-empty">${empty}</p>`}
+    </section>`;
+  const head = `
+    <header class="eg-d-head">
+      <div class="eg-d-badge" aria-hidden="true"><span class="eg-apt-glyph">${ICONS.airport}</span></div>
+      <div class="eg-d-titles">
+        <p class="eg-d-kicker">Airport${apt?.city ? ` · ${esc(apt.city)}` : ''}${apt?.country ? `, ${esc(apt.country)}` : ''}</p>
+        <h2 class="eg-d-title">${esc(apt?.iata || code)}</h2>
+        <p class="eg-d-sub">${esc(apt?.name || code)}${apt?.iata ? ` · ${esc(code)}` : ''}</p>
+      </div>
+    </header>`;
+  if (!d) {
+    return `${head}<p class="eg-brd-empty eg-brd-loading">${board?.error ? 'Couldn\'t load this airport\'s traffic. Trying again shortly.' : 'Checking the business jets around this airport…'}</p>`;
+  }
+  const arrivals = section('Likely arrivals', d.arrivals, 'No business jets look to be heading here right now.', (j) => row(j,
+    `<span class="eg-guess-bar" style="--p:${Math.min(100, j.p)}%"><i></i></span><b class="eg-guess-p" title="${j.pArea}% for this area">${j.p}%</b>`,
+    [j.from ? `from ${esc(j.from)}` : '', j.etaMin != null ? `~${eta(j.etaMin)}` : ''].filter(Boolean).join(' · ')));
+  const departures = section('Departures', d.departures, 'No business jets in the air left from here on their current flight.', (j) => row(j,
+    `<span class="eg-brd-time">${clock(j.departedAt)}</span>`,
+    `${Math.round(j.distanceKm / 1.852).toLocaleString()} nm out${j.altFt ? ` · ${j.altFt >= 18000 ? `FL${Math.round(j.altFt / 100)}` : `${num(j.altFt)} ft`}` : ''}`));
+  const ground = section('On the ground', d.onGround, 'None reporting on the ground.', (j) => row(j, ''));
+  return `${head}
+    ${arrivals}
+    ${departures}
+    ${ground}
+    <p class="eg-brd-note">Arrival chances are estimates from each jet's flight path, range and past airports; the area figure on hover includes airports within 60 km. Checked ${d.checked} of ${d.candidates} nearby jets.</p>
+    <footer class="eg-d-foot"><span>Updated ${clock(d.now)}</span></footer>`;
+}
+const eta = (min) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')} min`);
 
 // ---- helpers ----------------------------------------------------------------
 // globe.gl autoRotateSpeed 2.0 is one revolution per 30 s at 60 fps, so a revolution takes 60/speed s.
