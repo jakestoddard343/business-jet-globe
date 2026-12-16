@@ -51,15 +51,35 @@ export async function GET(request) {
   }
 
   const start = legStart(trace);
-  const departure = start && nearestAirport(start.lat, start.lon);
-  const list = destinations(trace, start?.index ?? 0, rangeKm(trace?.t || typeHint));
+  const found = start && nearestAirport(start.lat, start.lon);
+  const departure = found && found.distanceKm <= MAX_MATCH_KM ? found : null;
+  const [jet, airportTotals] = await Promise.all([
+    history(request, `${hex.slice(0, 3)}.json`).then((shard) => shard?.[hex] ?? null),
+    history(request, 'airports.json'),
+  ]);
+  const list = destinations(trace, start?.index ?? 0, rangeKm(trace?.t || typeHint),
+    { jet, airports: airportTotals, from: departure?.code });
   // Short cache: the guesses sharpen as the jet flies on and descends.
   return json({
     hex,
-    departure: departure && departure.distanceKm <= MAX_MATCH_KM ? { ...departure, departedAt: start.t } : null,
+    departure: departure ? { ...departure, departedAt: start.t } : null,
     destinations: list,
     arrival: list[0] ? { ...list[0], guessed: true } : null,
   }, 200, 'public, s-maxage=90, stale-while-revalidate=60');
+}
+
+// Landing history built daily by scripts/build_history.py into data/history/, served as static
+// files by this same deployment. Missing files (no history yet) just mean no history.
+const historyCache = new Map();   // file → { at, promise }
+function history(request, file) {
+  const hit = historyCache.get(file);
+  if (hit && Date.now() - hit.at < 30 * 60_000) return hit.promise;
+  const promise = fetch(new URL(`/data/history/${file}`, request.url), { signal: AbortSignal.timeout(3000) })
+    .then((res) => (res.ok ? res.json() : null))
+    .catch(() => null);
+  historyCache.set(file, { at: Date.now(), promise });
+  if (historyCache.size > 500) historyCache.delete(historyCache.keys().next().value);
+  return promise;
 }
 
 /** The first point of the current leg: { lat, lon, t } or null. */
@@ -97,13 +117,16 @@ export function legStart(trace) {
  *    far, with a little slack) are left out.
  *  - Trip length: business-jet legs are mostly 500 to 3,000 km, and a jet that has already
  *    flown far is likely to fly further, so the total leg length gets a broad prior.
- *  - Airport: large and medium airports count more than small ones, and the airports that see
- *    the most business-jet traffic (BIZJET_HUBS) count most.
+ *  - Airport: large and medium airports count more than small ones, and airports that see more
+ *    business-jet landings count more (from data/history/airports.json once it exists, else
+ *    the hand-made BIZJET_HUBS list).
+ *  - This jet's history: airports it has landed at before, and above all ones it has flown to
+ *    from today's departure airport, count much more (data/history/<prefix>.json).
  * The percentages are a heuristic ranking, not a calibrated forecast.
  *
  * @returns {{ code, iata, name, city, country, lat, lon, distanceKm, p }[]} best first, at most 5
  */
-export function destinations(trace, legStartIndex = 0, rangeLimitKm = 7500) {
+export function destinations(trace, legStartIndex = 0, rangeLimitKm = 7500, hist = {}) {
   const rows = (Array.isArray(trace?.trace) ? trace.trace : []).filter((r) => Number.isFinite(r[1]) && Number.isFinite(r[2]));
   const now = rows[rows.length - 1];
   if (!now || now[3] === 'ground') return [];
@@ -134,6 +157,14 @@ export function destinations(trace, legStartIndex = 0, rangeLimitKm = 7500) {
   const rangeLeftKm = Math.max(300, rangeLimitKm * 1.05 - flownKm);
   const maxKm = descending ? Math.min(rangeLeftKm, todKm(0) * 1.8 + 30) : rangeLeftKm;
 
+  const jetLandings = hist.jet?.a ?? {};
+  const jetTotal = Object.values(jetLandings).reduce((x, y) => x + y, 0);
+  const routes = hist.jet?.r ?? {};
+  const fromHere = hist.from ? Object.entries(routes).filter(([k]) => k.startsWith(`${hist.from}>`)) : [];
+  const fromTotal = fromHere.reduce((x, [, n]) => x + n, 0);
+  const totals = hist.airports && Object.keys(hist.airports).length > 50 ? hist.airports : null;
+  const maxTotal = totals ? Math.max(...Object.values(totals)) : 0;
+
   const scored = [];
   for (const a of airports()) {
     if (Math.abs(a[5] - lat) > maxKm / 111) continue;
@@ -154,7 +185,12 @@ export function destinations(trace, legStartIndex = 0, rangeLimitKm = 7500) {
     }
     const tripKm = flownKm + km;
     ll += -0.5 * (Math.log(tripKm / tripMedianKm) / 0.8) ** 2;
-    ll += Math.log(airportPrior(a));
+    ll += Math.log(airportPrior(a, totals, maxTotal));
+    // This jet's own habits: share of its landings here, and of its legs from today's origin.
+    const n = jetLandings[a[0]] || 0;
+    if (n) ll += Math.log(1 + (8 * n) / (jetTotal + 2));
+    const r = hist.from ? routes[`${hist.from}>${a[0]}`] || 0 : 0;
+    if (r) ll += Math.log(1 + (15 * r) / (fromTotal + 2));
     scored.push({ a, km, ll });
   }
   if (!scored.length) return [];
@@ -213,9 +249,10 @@ const BIZJET_HUBS = new Set((
   'OMDW OMDB OMAA OERK OEJN OTHH LTFJ LTBA UUWW VHHH WSSS RJTT ZBAA YSSY SBGR SAEZ FAOR'
 ).split(' '));
 
-function airportPrior(a) {
+function airportPrior(a, totals, maxTotal) {
   const [code, iata, , , , , , size] = a;
   const base = size === 3 ? 1 : size === 2 ? 0.8 : iata ? 0.3 : 0.1;
+  if (totals) return base * (1 + (5 * Math.log1p(totals[code] || 0)) / Math.log1p(maxTotal));
   return BIZJET_HUBS.has(code) ? base * 4 : base;
 }
 
