@@ -15,7 +15,7 @@ api/_data/airports.js, and adds them to:
 Jets on the FAA's LADD list or using a privacy ICAO address (readsb dbFlags 8 and 4) count
 towards airports.json only; no per-jet history is kept for them.
 """
-import gzip
+import zlib
 import json
 import math
 import re
@@ -121,21 +121,24 @@ if day in meta['days']:
 
 per_jet = defaultdict(lambda: {'a': Counter(), 'r': Counter()})
 airport_totals = Counter()
-jets = landings = 0
+jets = landings = bad = 0
 with tarfile.open(fileobj=sys.stdin.buffer, mode='r|') as tar:
     for m in tar:
         if not (m.isfile() and '/traces/' in f'/{m.name}' and 'trace_full_' in m.name):
             continue
         raw = tar.extractfile(m).read()
-        try:
-            raw = gzip.decompress(raw)
-        except OSError:
-            pass                                          # some files are stored uncompressed
+        if raw[:2] == b'\x1f\x8b':
+            try:                                          # tolerate a truncated gzip: keep what's there
+                raw = zlib.decompressobj(31).decompress(raw)
+            except zlib.error:
+                bad += 1
+                continue
         if not TYPE_RE.search(raw[:4000]):
             continue
         try:
             doc = json.loads(raw)
         except ValueError:
+            bad += 1
             continue
         hex_ = str(doc.get('icao', '')).lower()
         flags = int(doc.get('dbFlags') or 0)
@@ -170,4 +173,4 @@ totals = Counter(load(OUT / 'airports.json', {})) + airport_totals
 (OUT / 'airports.json').write_text(json.dumps(dict(totals.most_common()), separators=(',', ':')))
 meta['days'] = sorted(set(meta['days']) | {day})
 (OUT / 'meta.json').write_text(json.dumps(meta, indent=1))
-print(f'{day}: {jets} business jets, {landings} landings, {len(per_jet)} jets with history')
+print(f'{day}: {jets} business jets, {landings} landings, {len(per_jet)} jets with history, {bad} unreadable files skipped')

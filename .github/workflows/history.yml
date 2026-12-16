@@ -34,7 +34,10 @@ jobs:
       - name: Add each day
         run: |
           days="${{ github.event.inputs.days || '1' }}"
+          started=$(date +%s)
           for n in $(seq "$days" -1 1); do
+            # Leave time to commit: start no new day after 4 hours (a backfill can be re-run).
+            if [ $(( $(date +%s) - started )) -gt 14400 ]; then echo "Out of time; run again to continue"; break; fi
             day=$(date -u -d "-$n day" +%Y.%m.%d)
             if grep -q "\"${day//./-}\"" data/history/meta.json 2>/dev/null; then echo "$day already counted"; continue; fi
             repo="adsblol/globe_history_${day:0:4}"
@@ -48,7 +51,9 @@ jobs:
             echo "$day: $best, $((best_size / 1000000)) MB"
             gh api "repos/$repo/releases/tags/v$day-planes-readsb-$best-0" \
               --jq '.assets[] | select(.name | test("\\.tar\\.[a-z]+$")) | .browser_download_url' | sort > urls.txt
-            for u in $(cat urls.txt); do curl -fsSL --retry 3 "$u"; done | python3 scripts/build_history.py "$day"
+            # One bad day (a broken download or archive) shouldn't stop the others.
+            (for u in $(cat urls.txt); do curl -fsSL --retry 3 "$u"; done | python3 scripts/build_history.py "$day") \
+              || echo "::warning::$day could not be added"
           done
       - name: Refresh the airports drawn on the globe
         run: node scripts/build_airport_map.mjs
