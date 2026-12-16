@@ -4,7 +4,7 @@ import { FAMILIES } from './shared/models.js';
 import { GLOBE_STYLES, MARKER_STYLES, MARKER_SIZE, DEFAULT_GLOBE_STYLE, DEFAULT_MARKER_STYLE } from './globe/styles.js';
 
 const SETTINGS_KEY = 'business-jet-globe:settings';
-const PERSISTED = ['theme', 'spinSpeed', 'visibleFamilies', 'showTrails', 'globeStyle', 'markerStyle', 'markerSize'];
+const PERSISTED = ['theme', 'spinSpeed', 'visibleFamilies', 'showTrails', 'globeStyle', 'markerStyle', 'markerSize', 'showAirports'];
 
 function loadSettings() {
   try {
@@ -28,6 +28,8 @@ function urlOverrides() {
   if (Number.isFinite(spin)) o.spinSpeed = Math.max(0, Math.min(config.spinSpeedMax, spin));
   if (p.get('kiosk') === '1') o.kiosk = true;
   if (p.get('trails') === '0') o.showTrails = false;
+  if (p.get('airports') === '1') o.showAirports = true;
+  if (/^[A-Z0-9-]{3,7}$/.test(p.get('airport') || '')) o.selectedAirport = p.get('airport');
   if (GLOBE_STYLES.some(g => g.id === p.get('globe'))) o.globeStyle = p.get('globe');
   if (MARKER_STYLES.some(m => m.id === p.get('markers'))) o.markerStyle = p.get('markers');
   const size = parseFloat(p.get('size'));
@@ -41,6 +43,7 @@ function clampSize(n) {
 
 // Drop saved values that a later release no longer supports.
 function sanitize(s) {
+  if (typeof s.showAirports !== 'boolean') delete s.showAirports;
   if (!GLOBE_STYLES.some(g => g.id === s.globeStyle)) delete s.globeStyle;
   if (!MARKER_STYLES.some(m => m.id === s.markerStyle)) delete s.markerStyle;
   if (s.markerSize != null) {
@@ -55,6 +58,8 @@ const store = createStore({
   feedStatus: { state: 'loading', lastUpdated: null },
   visibleFamilies: new Set(FAMILIES.map(f => f.id)),
   showTrails: true,
+  showAirports: false,
+  selectedAirport: null,
   selectedHex: null,
   theme: config.theme,
   spinSpeed: config.spinSpeed,

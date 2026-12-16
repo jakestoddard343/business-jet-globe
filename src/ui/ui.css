@@ -770,3 +770,28 @@
   .eg-hud-stop kbd { display: none; }
   .eg-reticle { --s: clamp(130px, 30vh, 260px); }
 }
+
+/* Airport board (details panel with an airport selected) */
+.eg-details.is-airport .eg-photo { display: none; }
+.eg-apt-glyph { display: grid; place-items: center; width: 40px; height: 40px; color: var(--accent); }
+.eg-apt-glyph svg { width: 30px; height: 30px; }
+.eg-brd { margin-top: 16px; }
+.eg-brd ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.eg-brd-row {
+  width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px;
+  padding: 6px 8px; margin: 0 -8px; border: 0; border-radius: var(--radius-sm); background: none;
+  color: inherit; font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+.eg-brd-row:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.eg-brd-row:disabled { cursor: default; opacity: 0.6; }
+.eg-brd-id { display: grid; min-width: 0; }
+.eg-brd-id b, .eg-brd-id small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eg-brd-id small { color: var(--text-muted); font-size: 11px; font-weight: 400; }
+.eg-brd-id b small { font-size: 11px; margin-left: 4px; }
+.eg-brd-right { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.eg-brd-right .eg-guess-bar { width: 48px; }
+.eg-brd-right .eg-guess-p { min-width: 34px; text-align: right; }
+.eg-brd-time { font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.eg-brd-empty { margin: 0; color: var(--text-muted); font-size: 13px; }
+.eg-brd-loading { margin-top: 18px; }
+.eg-brd-note { margin: 16px 0 0; color: var(--text-muted); font-size: 11px; line-height: 1.4; }

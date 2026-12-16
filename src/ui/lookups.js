@@ -34,3 +34,8 @@ async function getJson(url) {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
+
+/** One airport's board from /api/airport (see api/airport.js), or null if it failed. */
+export function getBoard(code, apiBase = '') {
+  return getJson(`${apiBase.replace(/\/$/, '')}/api/airport?code=${encodeURIComponent(code)}`).catch(() => null);
+}

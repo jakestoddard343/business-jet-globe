@@ -40,6 +40,17 @@ The details panel shows, for the selected jet:
   individuals show as "Private owner", and jets on the FAA's LADD list or using a privacy
   address show "Withheld at the owner's request".
 
+## Airports
+
+The **Airports** toggle (or the A key, or `?airports=1`) draws the busy business-jet airports
+and every other large airport (`data/airports-map.json`, from `scripts/build_airport_map.mjs`,
+refreshed by the History workflow). Clicking one opens its board from `/api/airport?code=`:
+business jets on the ground there, jets that took off from it on their current flight, and
+airborne jets that may be heading there with a percentage. The endpoint checks only plausible
+jets (flying away along the line back to the airport, or pointing at it within range), at
+most 70 per request, with the same trace analysis as `/api/flight`, and is cached for two
+minutes.
+
 ## Run locally
 
 The live feed goes through the relay functions in `api/`, so run it with the Vercel CLI:

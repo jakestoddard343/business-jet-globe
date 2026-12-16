@@ -147,6 +147,7 @@ export function createGlobeView(container, store, config) {
     applyGlobeStyle();
 
     ringMat.color.set(css(colors.accent).hex);
+    airportColors();
     trailMat.blending = headMat.blending = dark ? THREE.AdditiveBlending : THREE.NormalBlending;
     trailMat.needsUpdate = headMat.needsUpdate = true;
     paintGen++;
@@ -677,9 +678,10 @@ export function createGlobeView(container, store, config) {
 
   function setHovered(e, x, y) {
     hovered = e;
-    renderer.domElement.style.cursor = e ? 'pointer' : '';
-    if (!e) { tip.hidden = true; return; }
-    tip.innerHTML = tooltip(e.a);
+    const apt = !e && x != null ? pickAirport(x, y) : null;
+    renderer.domElement.style.cursor = e || apt ? 'pointer' : '';
+    if (!e && !apt) { tip.hidden = true; return; }
+    tip.innerHTML = e ? tooltip(e.a) : airportTooltip(apt);
     tip.hidden = false;
     tip.style.transform = `translate(${x + 14}px, ${y + 14}px)`;
   }
@@ -698,14 +700,111 @@ export function createGlobeView(container, store, config) {
     if (!down || Math.hypot(ev.clientX - down.x, ev.clientY - down.y) > 5) { down = null; return; }
     down = null;
     const hit = pick(ev.clientX, ev.clientY);
-    if (hit) store.set({ selectedHex: hit.hex });
-    else if (store.get().selectedHex) store.set({ selectedHex: null });
+    const apt = hit ? null : pickAirport(ev.clientX, ev.clientY);
+    if (hit) store.set({ selectedHex: hit.hex, selectedAirport: null });
+    else if (apt) store.set({ selectedAirport: apt.code, selectedHex: null, followHex: null });
+    else if (store.get().selectedHex || store.get().selectedAirport) store.set({ selectedHex: null, selectedAirport: null });
   };
   const canvas = renderer.domElement;
   canvas.addEventListener('pointermove', onMove);
   canvas.addEventListener('pointerleave', onLeave);
   canvas.addEventListener('pointerdown', onDown);
   canvas.addEventListener('pointerup', onUp);
+
+  // ---------- airports ----------
+
+  // Optional layer (`showAirports`): busy business-jet airports and other large airports as
+  // small diamonds; clicking one sets `selectedAirport`, and the UI shows its board.
+  const AIRPORT_HIT_PX = 9;
+  const airportTex = (() => {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 32;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(16, 3); ctx.lineTo(29, 16); ctx.lineTo(16, 29); ctx.lineTo(3, 16); ctx.closePath();
+    ctx.stroke(); ctx.fill();
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  })();
+  const airportMat = tier => new THREE.PointsMaterial({
+    map: airportTex, size: tier === 2 ? 7 : tier === 1 ? 5 : 15, sizeAttenuation: false,
+    transparent: true, depthWrite: false, alphaTest: 0.05, toneMapped: false,
+  });
+  const airportLayers = [2, 1].map(tier => {
+    const pts = new THREE.Points(new THREE.BufferGeometry(), airportMat(tier));
+    pts.renderOrder = 2;
+    pts.visible = false;
+    pts.frustumCulled = false;
+    fleet.add(pts);
+    return { tier, pts };
+  });
+  const airportSel = new THREE.Points(new THREE.BufferGeometry(), airportMat(0));
+  airportSel.renderOrder = 4;
+  airportSel.visible = false;
+  airportSel.frustumCulled = false;
+  fleet.add(airportSel);
+
+  let airportList = [];          // [{ code, iata, name, city, lat, lon, tier, pos }]
+  let airportsLoading = null;
+  function loadAirports() {
+    airportsLoading ??= fetch(asset('data/airports-map.json')).then(r => r.json()).then(rows => {
+      airportList = rows.map(([code, iata, name, city, lat, lon, tier]) => {
+        const c = globe.getCoords(lat, lon, 0.0035);
+        return { code, iata, name, city, lat, lon, tier, pos: new THREE.Vector3(c.x, c.y, c.z) };
+      });
+      for (const { tier, pts } of airportLayers) {
+        const arr = airportList.filter(a => a.tier === tier).flatMap(a => [a.pos.x, a.pos.y, a.pos.z]);
+        pts.geometry.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+      }
+      syncAirports();
+    }).catch(err => { airportsLoading = null; console.warn('[globe] airports', err); });
+    return airportsLoading;
+  }
+  function airportColors() {
+    // Light grey-white diamonds read apart from both the blue land dots and the make colours.
+    airportLayers[0].pts.material.color.set(css(colors.text || '#eef2f7').hex);
+    airportLayers[1].pts.material.color.set(css(colors['text-muted'] || colors.accent).hex);
+    airportSel.material.color.set(css(colors.accent).hex);
+  }
+  function syncAirports() {
+    const s = store.get();
+    const on = !!s.showAirports;
+    if (on && !airportList.length) loadAirports();
+    for (const { pts } of airportLayers) pts.visible = on && airportList.length > 0;
+    const sel = s.selectedAirport ? airportList.find(a => a.code === s.selectedAirport) : null;
+    airportSel.visible = !!sel;
+    if (sel) airportSel.geometry.setAttribute('position', new THREE.Float32BufferAttribute([sel.pos.x, sel.pos.y, sel.pos.z], 3));
+    if (s.selectedAirport && !sel && !airportList.length) loadAirports();
+  }
+  function pickAirport(clientX, clientY) {
+    if (!store.get().showAirports || !airportList.length) return null;
+    const rect = renderer.domElement.getBoundingClientRect();
+    const cam = camera.position;
+    const minDot = R * R;
+    let best = null, bestD = AIRPORT_HIT_PX * AIRPORT_HIT_PX;
+    for (const a of airportList) {
+      if (a.pos.dot(cam) < minDot) continue;
+      proj.copy(a.pos).project(camera);
+      if (proj.z > 1 || proj.z < -1) continue;
+      const dx = (proj.x + 1) / 2 * rect.width + rect.left - clientX;
+      const dy = (1 - proj.y) / 2 * rect.height + rect.top - clientY;
+      const d = dx * dx + dy * dy - (a.tier === 2 ? 8 : 0);   // busy airports win close calls
+      if (d < bestD) { bestD = d; best = a; }
+    }
+    return best;
+  }
+  function flyToAirport(code) {
+    const a = airportList.find(x => x.code === code);
+    if (!a || chase) return;
+    controls.autoRotate = false;
+    globe.pointOfView({ lat: a.lat, lng: a.lon, altitude: Math.min(globe.pointOfView().altitude, 1.2) }, 1400);
+    clearTimeout(flyTimer);
+    flyTimer = setTimeout(updateSpin, 1500);
+  }
 
   // ---------- spin ----------
 
@@ -937,11 +1036,16 @@ export function createGlobeView(container, store, config) {
     if (changed?.includes('selectedHex') && selected) flyTo(selected);
     // Follow first, so switching straight from one tracked plane to another isn't undone below.
     if (has('followHex')) setFollow(s.followHex ?? null);
+    if (has('showAirports') || has('selectedAirport')) syncAirports();
+    if (changed?.includes('selectedAirport') && s.selectedAirport) {
+      if (airportList.length) flyToAirport(s.selectedAirport);
+      else loadAirports()?.then(() => flyToAirport(store.get().selectedAirport));
+    }
     if (chase && chase.phase !== 'out' && !visible.includes(chase.e)) queueMicrotask(() => store.set({ followHex: null }));
     else if (changed?.includes('selectedHex') && chase && chase.phase !== 'out' && s.selectedHex !== chase.e.hex) queueMicrotask(() => store.set({ followHex: null }));
   }
   onState(store.get());
-  const unsub = store.subscribe(onState, ['aircraft', 'visibleFamilies', 'showTrails', 'theme', 'spinSpeed', 'selectedHex', 'kiosk', 'globeStyle', 'markerStyle', 'followHex']);
+  const unsub = store.subscribe(onState, ['aircraft', 'visibleFamilies', 'showTrails', 'theme', 'spinSpeed', 'selectedHex', 'kiosk', 'globeStyle', 'markerStyle', 'followHex', 'showAirports', 'selectedAirport']);
 
   // Theme tokens resolve only once data-theme has flipped, so re-read after the attribute changes.
   const themeObserver = new MutationObserver(() => requestAnimationFrame(applyTheme));
@@ -987,6 +1091,11 @@ export function createGlobeView(container, store, config) {
 }
 
 // ---------- helpers ----------
+
+function airportTooltip(a) {
+  return `<div class="eg-tip__cs">${esc(a.iata || a.code)}</div>` +
+    `<div class="eg-tip__meta">${esc(a.name)}${a.city ? ' · ' + esc(a.city) : ''}</div>`;
+}
 
 function tooltip(a) {
   const fam = familyById(a.family);
