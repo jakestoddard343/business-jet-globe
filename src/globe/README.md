@@ -25,7 +25,7 @@
   to orbit. The globe clears it itself when the plane disappears, is filtered out, another plane
   is selected, or the globe is dragged.
 - **Planes:** one top-down icon per family (`icons.js`, also written to `assets/icons/*.svg`),
-  coloured by business unit (`--fam-<id>`), rotated to `track`, lifted by altitude
+  coloured by make (`--make-<make>`), rotated to `track`, lifted by altitude
   (exaggerated, see `altitudeFor`). Each family is one `THREE.InstancedMesh`, so 1,500
   planes cost ~13 draw calls. Planes are dead-reckoned every frame from `gsKt` and `track`,
   and a new fix is eased in over ~1 s, so they glide rather than jump every 10 s.

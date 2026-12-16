@@ -1,43 +1,98 @@
-// Business jet families and the ICAO type designators that map to them.
-// `group` is the manufacturer (filter-bar section and colour family); `icon` is the key the
-// globe and UI use to pick a silhouette under assets/icons/; `color` is the CSS variable for
-// the family (defined in styles/theme.css).
+// Business jets as a three-level list: make → size category → model.
+// Each entry is one model (the filter's leaf, still called a "family" in the store and feed).
+// `icon` picks a silhouette under assets/icons/; `color` is the make's CSS variable in
+// styles/theme.css, so the globe reads by make.
 //
 // Only purpose-built business jets are listed. Airliner-based bizliners (BBJ, ACJ, Lineage,
 // Challenger 850) share their type codes with airline fleets, so they are left out, and the
 // feed drops anything adsb.lol flags as military.
+export const MAKES = [
+  { id: 'bombardier', label: 'Bombardier' },
+  { id: 'cessna',     label: 'Cessna Citation' },
+  { id: 'dassault',   label: 'Dassault Falcon' },
+  { id: 'embraer',    label: 'Embraer' },
+  { id: 'gulfstream', label: 'Gulfstream' },
+  { id: 'hawker',     label: 'Hawker Beechcraft' },
+  { id: 'honda',      label: 'Honda' },
+  { id: 'pilatus',    label: 'Pilatus' },
+  { id: 'cirrus',     label: 'Cirrus' },
+  { id: 'other',      label: 'Other' },
+];
+
+export const CATEGORIES = [
+  { id: 'vlj',        label: 'Very light' },
+  { id: 'light',      label: 'Light' },
+  { id: 'midsize',    label: 'Midsize' },
+  { id: 'supermid',   label: 'Super-midsize' },
+  { id: 'large',      label: 'Large' },
+  { id: 'ulr',        label: 'Ultra-long-range' },
+];
+
+const M = (id, label, make, category, icon, typeCodes) => ({ id, label, make, category, icon, typeCodes });
+
 export const FAMILIES = [
-  { id: 'citation',      label: 'Citation light jets',     group: 'Textron',    icon: 'citation',
-    typeCodes: ['C500', 'C501', 'C510', 'C525', 'C25A', 'C25B', 'C25C', 'C25M', 'C550', 'C551', 'C55B', 'S550', 'C560'] },
-  { id: 'citationmid',   label: 'Citation midsize & large', group: 'Textron',   icon: 'citationmid',
-    typeCodes: ['C56X', 'C650', 'C680', 'C68A', 'C700', 'C750'] },
-  { id: 'hawker',        label: 'Hawker & Beechjet',       group: 'Textron',    icon: 'hawker',
-    typeCodes: ['H25A', 'H25B', 'H25C', 'HA4T', 'BE40', 'PRM1', 'MU30'] },
-  { id: 'learjet',       label: 'Learjet',                 group: 'Bombardier', icon: 'learjet',
-    typeCodes: ['LJ23', 'LJ24', 'LJ25', 'LJ28', 'LJ31', 'LJ35', 'LJ36', 'LJ40', 'LJ45', 'LJ55', 'LJ60', 'LJ70', 'LJ75', 'LJ85'] },
-  { id: 'challenger',    label: 'Challenger',              group: 'Bombardier', icon: 'challenger',
-    typeCodes: ['CL30', 'CL35', 'CL60'] },
-  { id: 'global',        label: 'Global',                  group: 'Bombardier', icon: 'global',
-    typeCodes: ['GLEX', 'GL5T', 'GL6T', 'GL7T', 'GL8T'] },
-  { id: 'gulfstreammid', label: 'Gulfstream G100-G280',    group: 'Gulfstream', icon: 'gulfstreammid',
-    typeCodes: ['ASTR', 'G150', 'GALX', 'G280', 'WW24'] },
-  { id: 'gulfstream',    label: 'Gulfstream GII-G600',     group: 'Gulfstream', icon: 'gulfstream',
-    typeCodes: ['GLF2', 'GLF3', 'GLF4', 'GA5C', 'GA6C'] },
-  { id: 'gulfstreamulr', label: 'Gulfstream G550-G800',    group: 'Gulfstream', icon: 'gulfstreamulr',
-    typeCodes: ['GLF5', 'GLF6', 'GA7C', 'GA8C'] },
-  { id: 'falcon',        label: 'Falcon',                  group: 'Dassault',   icon: 'falcon',
-    typeCodes: ['FA10', 'FA20', 'FA50', 'F900', 'F2TH', 'FA5X', 'FA6X', 'FA7X', 'FA8X'] },
-  { id: 'phenom100',     label: 'Phenom 100',              group: 'Embraer',    icon: 'phenom100', typeCodes: ['E50P'] },
-  { id: 'phenom300',     label: 'Phenom 300',              group: 'Embraer',    icon: 'phenom300', typeCodes: ['E55P'] },
-  { id: 'praetor',       label: 'Praetor / Legacy 450-500', group: 'Embraer',   icon: 'praetor',   typeCodes: ['E545', 'E550'] },
-  { id: 'legacy',        label: 'Legacy 600/650',          group: 'Embraer',    icon: 'legacy',    typeCodes: ['E35L'] },
-  { id: 'pc24',          label: 'Pilatus PC-24',           group: 'Other',      icon: 'pc24',      typeCodes: ['PC24'] },
-  { id: 'hondajet',      label: 'HondaJet',                group: 'Other',      icon: 'hondajet',  typeCodes: ['HDJT'] },
-  { id: 'vlj',           label: 'Personal jets',           group: 'Other',      icon: 'vlj',
-    typeCodes: ['SF50', 'EA50', 'SJ30'] },
-  { id: 'classic',       label: 'Classic jets',            group: 'Other',      icon: 'classic',
-    typeCodes: ['SBR1', 'SBR2', 'L29A', 'L29B', 'HFB3'] },
-].map(f => ({ ...f, color: `--fam-${f.id}` }));
+  M('lj30',     'Learjet 20/30 series',      'bombardier', 'light',    'learjet',       ['LJ23', 'LJ24', 'LJ25', 'LJ28', 'LJ31', 'LJ35', 'LJ36']),
+  M('lj40',     'Learjet 40/45/70/75',       'bombardier', 'light',    'learjet',       ['LJ40', 'LJ45', 'LJ70', 'LJ75']),
+  M('lj60',     'Learjet 55/60',             'bombardier', 'midsize',  'learjet',       ['LJ55', 'LJ60', 'LJ85']),
+  M('cl300',    'Challenger 300/350/3500',   'bombardier', 'supermid', 'challenger',    ['CL30', 'CL35']),
+  M('cl600',    'Challenger 600 series',     'bombardier', 'large',    'challenger',    ['CL60']),
+  M('gl5000',   'Global 5000/5500',          'bombardier', 'ulr',      'global',        ['GL5T']),
+  M('gl6000',   'Global Express/6000/6500',  'bombardier', 'ulr',      'global',        ['GLEX', 'GL6T']),
+  M('gl7500',   'Global 7500/8000',          'bombardier', 'ulr',      'global',        ['GL7T', 'GL8T']),
+
+  M('c510',     'Citation Mustang',          'cessna',     'vlj',      'citation',      ['C510']),
+  M('c25m',     'Citation M2',               'cessna',     'light',    'citation',      ['C25M']),
+  M('c525',     'Citation CJ/CJ1',           'cessna',     'light',    'citation',      ['C525']),
+  M('c25a',     'Citation CJ2',              'cessna',     'light',    'citation',      ['C25A']),
+  M('c25b',     'Citation CJ3',              'cessna',     'light',    'citation',      ['C25B']),
+  M('c25c',     'Citation CJ4',              'cessna',     'light',    'citation',      ['C25C']),
+  M('c500',     'Citation I/II/Bravo',       'cessna',     'light',    'citation',      ['C500', 'C501', 'C550', 'C551', 'C55B', 'S550']),
+  M('c560',     'Citation V/Ultra/Encore',   'cessna',     'light',    'citation',      ['C560']),
+  M('c56x',     'Citation Excel/XLS',        'cessna',     'midsize',  'citationmid',   ['C56X']),
+  M('c650',     'Citation III/VI/VII',       'cessna',     'midsize',  'citationmid',   ['C650']),
+  M('c680',     'Citation Sovereign',        'cessna',     'midsize',  'citationmid',   ['C680']),
+  M('c68a',     'Citation Latitude',         'cessna',     'midsize',  'citationmid',   ['C68A']),
+  M('c750',     'Citation X',                'cessna',     'supermid', 'citationmid',   ['C750']),
+  M('c700',     'Citation Longitude',        'cessna',     'supermid', 'citationmid',   ['C700']),
+
+  M('fa10',     'Falcon 10/20',              'dassault',   'midsize',  'falcon',        ['FA10', 'FA20']),
+  M('f2th',     'Falcon 2000',               'dassault',   'supermid', 'falcon',        ['F2TH']),
+  M('fa50',     'Falcon 50',                 'dassault',   'large',    'falcon',        ['FA50']),
+  M('f900',     'Falcon 900',                'dassault',   'large',    'falcon',        ['F900']),
+  M('fa6x',     'Falcon 5X/6X',              'dassault',   'large',    'falcon',        ['FA5X', 'FA6X']),
+  M('fa7x',     'Falcon 7X',                 'dassault',   'ulr',      'falcon',        ['FA7X']),
+  M('fa8x',     'Falcon 8X',                 'dassault',   'ulr',      'falcon',        ['FA8X']),
+
+  M('phenom100', 'Phenom 100',               'embraer',    'vlj',      'phenom100',     ['E50P']),
+  M('phenom300', 'Phenom 300',               'embraer',    'light',    'phenom300',     ['E55P']),
+  M('praetor500', 'Praetor 500/Legacy 450',  'embraer',    'midsize',  'praetor',       ['E545']),
+  M('praetor600', 'Praetor 600/Legacy 500',  'embraer',    'supermid', 'praetor',       ['E550']),
+  M('legacy',   'Legacy 600/650',            'embraer',    'large',    'legacy',        ['E35L']),
+
+  M('g150',     'G100/G150',                 'gulfstream', 'midsize',  'gulfstreammid', ['ASTR', 'G150']),
+  M('g200',     'G200',                      'gulfstream', 'supermid', 'gulfstreammid', ['GALX']),
+  M('g280',     'G280',                      'gulfstream', 'supermid', 'gulfstreammid', ['G280']),
+  M('glf2',     'GII/GIII',                  'gulfstream', 'large',    'gulfstream',    ['GLF2', 'GLF3']),
+  M('glf4',     'GIV/G450',                  'gulfstream', 'large',    'gulfstream',    ['GLF4']),
+  M('ga5c',     'G500/G600',                 'gulfstream', 'large',    'gulfstream',    ['GA5C', 'GA6C']),
+  M('glf5',     'GV/G550',                   'gulfstream', 'ulr',      'gulfstreamulr', ['GLF5']),
+  M('glf6',     'G650',                      'gulfstream', 'ulr',      'gulfstreamulr', ['GLF6']),
+  M('ga7c',     'G700/G800',                 'gulfstream', 'ulr',      'gulfstreamulr', ['GA7C', 'GA8C']),
+
+  M('be40',     'Beechjet/Hawker 400',       'hawker',     'light',    'hawker',        ['BE40', 'MU30']),
+  M('prm1',     'Premier I',                 'hawker',     'light',    'hawker',        ['PRM1']),
+  M('h25b',     'Hawker 125/800/900/1000',   'hawker',     'midsize',  'hawker',        ['H25A', 'H25B', 'H25C']),
+  M('ha4t',     'Hawker 4000',               'hawker',     'supermid', 'hawker',        ['HA4T']),
+
+  M('hdjt',     'HondaJet',                  'honda',      'vlj',      'hondajet',      ['HDJT']),
+  M('pc24',     'PC-24',                     'pilatus',    'light',    'pc24',          ['PC24']),
+  M('sf50',     'Vision Jet',                'cirrus',     'vlj',      'vlj',           ['SF50']),
+
+  M('ea50',     'Eclipse 500/550',           'other',      'vlj',      'vlj',           ['EA50']),
+  M('sj30',     'SyberJet SJ30',             'other',      'light',    'vlj',           ['SJ30']),
+  M('classicmid', 'Westwind, Sabreliner, Hansa', 'other',  'midsize',  'classic',       ['WW24', 'SBR1', 'SBR2', 'HFB3']),
+  M('jetstar',  'JetStar',                   'other',      'large',    'classic',       ['L29A', 'L29B']),
+].map(f => ({ ...f, group: f.make, color: `--make-${f.make}` }));
 
 // Marketing names for the details panel. Codes that cover several models list them all.
 const TYPE_NAMES = {
@@ -79,6 +134,9 @@ export function familyForType(typeCode) {
 export function familyById(id) {
   return BY_ID.get(id) ?? null;
 }
+
+export const makeById = id => MAKES.find(m => m.id === id) ?? null;
+export const categoryById = id => CATEGORIES.find(c => c.id === id) ?? null;
 
 /** @returns {string|null} the marketing name for an ICAO type code */
 export function typeName(typeCode) {

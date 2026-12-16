@@ -14,7 +14,7 @@ styles/app.css             integration  (layout of the shell: header, stage, ove
 src/main.js                integration  (wires store + modules together)
 src/shared/store.js        integration  (tiny reactive state store, see below)
 src/shared/config.js       integration  (defaults: refresh interval, spin speed, trail length)
-src/shared/models.js       integration  (business jet families + ICAO type codes + type names)
+src/shared/models.js       integration  (makes, size categories and models with their ICAO type codes; type names)
 src/data/feed.js           DATA thread
 src/globe/globe-view.js    GLOBE thread (+ any files under src/globe/, icons under assets/icons/)
 src/ui/ui.js               UI thread    (+ any files under src/ui/, component CSS in src/ui/ui.css)
@@ -63,7 +63,7 @@ materials, which should read `getThemeColors()` from `src/shared/store.js`.
 |---|---|---|---|
 | `aircraft` | `Aircraft[]` | data | latest snapshot: airborne, non-military business jets only |
 | `feedStatus` | `{state:'loading'\|'live'\|'stale'\|'error', lastUpdated:number\|null, message?:string}` | data | health of the feed |
-| `visibleFamilies` | `Set<string>` | ui | family ids currently shown |
+| `visibleFamilies` | `Set<string>` | ui | model ids currently shown (the leaves of make → size → model) |
 | `showTrails` | `boolean` | ui | flight lines on/off |
 | `selectedHex` | `string\|null` | globe (click), ui (close) | aircraft in the details panel |
 | `theme` | `'dark'\|'light'` | ui | colour theme; main.js mirrors it to `<html data-theme>` |
@@ -104,16 +104,15 @@ Handles resize. Must stay smooth with ~1,500 aircraft.
 ```js
 export function createUI(root, store, config) → { destroy() }
 ```
-Renders into `#ui`. Collapsible filter bar at the top (one toggle per family, with its icon
-and live count, a flight-lines toggle, spin-speed slider, light/dark switch) and the details
+Renders into `#ui`. Collapsible filter bar at the top (a size row that filters across every
+make; one check per make whose chevron opens a make → size → model cascade with live counts, a flight-lines toggle, spin-speed slider, light/dark switch) and the details
 panel for `selectedHex`. Reads models from `models.js`.
 
 ## Look
 
 Neutral, not tied to any manufacturer. Midnight navy and slate with a sky-blue accent
-(`--accent`), brand blue `--brand` for active controls. Each manufacturer has one hue
-(`--bu-textron|bombardier|gulfstream|dassault|embraer|other`, the filter groups) and each
-family a shade of it (`--fam-<familyId>`). Type is Archivo (titles condensed, bold, all caps)
+(`--accent`), brand blue `--brand` for active controls. Each make has one hue
+(`--make-<makeId>`), used by the planes, the filters and the details panel. Type is Archivo (titles condensed, bold, all caps)
 with JetBrains Mono for numbers. Small radii (`--radius` 4px), crisp 1px borders.
 No manufacturer logos. Copy is short and plain, no exclamation marks.
 
@@ -121,8 +120,8 @@ No manufacturer logos. Copy is short and plain, no exclamation marks.
 
 `--brand`, `--brand-bright`, `--brand-glow`, `--ink`, `--navy`, `--sky`, `--slate-01..04`
 (aliased as `--gray-01..04`, `--deep-blue`, `--blue-2728` for older component CSS),
-`--bu-*`, `--bg`, `--surface`, `--surface-strong`, `--border`, `--text`, `--text-muted`,
+`--make-*`, `--bg`, `--surface`, `--surface-strong`, `--border`, `--text`, `--text-muted`,
 `--accent`, `--ok`, `--warn`, `--danger`, `--font-sans`, `--font-display`,
 `--font-display-stretch`, `--font-sub-stretch`, `--font-mono`, `--radius`, `--radius-sm`,
-`--diagonal`, `--blur`, `--ease`, `--dur`, `--globe-*`, `--trail*`, `--fam-<familyId>`.
+`--diagonal`, `--blur`, `--ease`, `--dur`, `--globe-*`, `--trail*`.
 See theme.css for values.

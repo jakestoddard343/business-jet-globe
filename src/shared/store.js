@@ -1,4 +1,6 @@
 // Minimal reactive store shared by every module. See CONTRACT.md for the keys.
+import { familyById } from './models.js';
+
 export function createStore(initial) {
   let state = { ...initial };
   const subs = new Set();
@@ -26,6 +28,6 @@ export function getThemeColors() {
   const read = name => cs.getPropertyValue(name).trim();
   const names = ['--brand', '--brand-bright', '--brand-glow', '--bg', '--text', '--text-muted', '--accent', '--globe-ocean', '--globe-land', '--globe-atmosphere', '--trail', '--trail-start', '--trail-end', '--trail-lilac', '--deep-blue', '--danger'];
   const out = Object.fromEntries(names.map(n => [n.slice(2), read(n)]));
-  out.family = id => read(`--fam-${id}`);
+  out.family = id => read(familyById(id)?.color ?? '--accent');
   return out;
 }

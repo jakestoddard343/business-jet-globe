@@ -1,26 +1,26 @@
 // UI layer: collapsible filter bar, details panel, light/dark switch.
 // Contract: createUI(root, store, config) → { destroy() }. See CONTRACT.md.
-import { FAMILIES, typeName } from '../shared/models.js';
+import { FAMILIES, MAKES, CATEGORIES, typeName } from '../shared/models.js';
 import { ICONS } from './icons.js';
 import { photoFor } from './photos.js';
 
 const EMERGENCY = { '7500': 'Hijack', '7600': 'Radio failure', '7700': 'General emergency' };
 // Short chip labels; the full label from models.js is used in tooltips and the details panel.
-const SHORT = {
-  citation: 'Citation light', citationmid: 'Citation mid/large', hawker: 'Hawker', gulfstreammid: 'G100-G280',
-  gulfstream: 'GII-G600', gulfstreamulr: 'G550-G800', praetor: 'Praetor', legacy: 'Legacy 600', pc24: 'PC-24',
-};
 const iconUrl = (icon) => new URL(`../../assets/icons/${icon}.svg`, import.meta.url).href;
 
 export function createUI(root, store, config = {}) {
   const families = FAMILIES.map((f) => ({
     id: f.id,
     name: f.label,
-    short: SHORT[f.id] || f.label,
+    make: f.make,
+    category: f.category,
+    color: f.color,
     icon: iconUrl(f.icon || f.id),
     types: f.typeCodes || [],
-    group: f.group || 'Other',
   }));
+  const makeName = (id) => MAKES.find((m) => m.id === id)?.label || 'Other';
+  const catName = (id) => CATEGORIES.find((c) => c.id === id)?.label || '';
+  const idsWhere = (fn) => families.filter(fn).map((f) => f.id);
   const famById = new Map(families.map((f) => [f.id, f]));
   const allIds = () => new Set(families.map((f) => f.id));
   const spinMax = config.spinSpeedMax ?? 3;
@@ -112,26 +112,67 @@ export function createUI(root, store, config = {}) {
   const toggleTheme = () => store.set({ theme: store.get().theme === 'dark' ? 'light' : 'dark' });
 
   // ---- events -------------------------------------------------------------
+  // Three ways to filter, all writing the same set of model ids: size buttons across every make,
+  // a check per make, and the make's cascade (make → size → model) in a popover.
+  const casc = $('.eg-casc');
+  let openMake = null;
+  const toggleIds = (ids) => {
+    const vis = new Set(store.get().visibleFamilies);
+    const allOn = ids.every((id) => vis.has(id));
+    ids.forEach((id) => (allOn ? vis.delete(id) : vis.add(id)));
+    store.set({ visibleFamilies: vis });
+  };
+  const soloOr = (id, e) => {
+    const vis = store.get().visibleFamilies;
+    if (e.altKey || e.shiftKey) {
+      // Solo this model, or bring everything back if it is already alone.
+      const alone = vis.size === 1 && vis.has(id);
+      store.set({ visibleFamilies: alone ? allIds() : new Set([id]) });
+    } else toggleIds([id]);
+  };
+  const setCasc = (make) => {
+    openMake = make;
+    for (const b of bar.querySelectorAll('[data-open]')) b.setAttribute('aria-expanded', String(b.dataset.open === make));
+    if (!make) {
+      casc.classList.remove('is-open');
+      casc.inert = true;
+      return;
+    }
+    casc.innerHTML = cascTemplate(make, families, makeName(make));
+    casc.style.setProperty('--c', `var(--make-${make})`);
+    casc.style.setProperty('--fam', `var(--make-${make})`);
+    const anchor = bar.querySelector(`.eg-make[data-make-id="${make}"]`).getBoundingClientRect();
+    casc.style.top = `${anchor.bottom + 8}px`;
+    casc.style.left = `${Math.max(10, Math.min(anchor.left, innerWidth - 330))}px`;
+    casc.classList.add('is-open');
+    casc.inert = false;
+    renderCasc(store.get());
+  };
+  on(casc, 'click', (e) => {
+    const row = e.target.closest('[data-family], [data-mc]');
+    if (!row) return;
+    if (row.dataset.family) soloOr(row.dataset.family, e);
+    else {
+      const [make, cat] = row.dataset.mc.split('|');
+      toggleIds(idsWhere((f) => f.make === make && f.category === cat));
+    }
+  });
+
   on(bar, 'click', (e) => {
-    const chip = e.target.closest('[data-family]');
-    const grp = e.target.closest('[data-group]');
+    const make = e.target.closest('[data-make]')?.dataset.make;
+    const opener = e.target.closest('[data-open]')?.dataset.open;
+    const cat = e.target.closest('[data-cat]')?.dataset.cat;
     const act = e.target.closest('[data-act]')?.dataset.act;
     const vis = new Set(store.get().visibleFamilies);
-    if (chip) {
-      const id = chip.dataset.family;
-      if (e.altKey || e.shiftKey) {
-        // Solo this family, or bring everything back if it is already alone.
-        const alone = vis.size === 1 && vis.has(id);
-        store.set({ visibleFamilies: alone ? allIds() : new Set([id]) });
-      } else {
-        vis.has(id) ? vis.delete(id) : vis.add(id);
-        store.set({ visibleFamilies: vis });
-      }
-    } else if (grp) {
-      const ids = families.filter((f) => f.group === grp.dataset.group).map((f) => f.id);
-      const allOn = ids.every((id) => vis.has(id));
-      ids.forEach((id) => (allOn ? vis.delete(id) : vis.add(id)));
-      store.set({ visibleFamilies: vis });
+    if (opener) setCasc(openMake === opener ? null : opener);
+    else if (make) toggleIds(idsWhere((f) => f.make === make));
+    else if (cat === 'all') store.set({ visibleFamilies: allIds() });
+    else if (cat) {
+      const ids = idsWhere((f) => f.category === cat);
+      // From "everything", a size button shows just that size; after that it adds or removes it.
+      if (families.every((f) => vis.has(f.id)) && !(e.altKey || e.shiftKey)) store.set({ visibleFamilies: new Set(ids) });
+      else if (e.altKey || e.shiftKey) store.set({ visibleFamilies: new Set(ids) });
+      else toggleIds(ids);
     } else if (act === 'all') {
       store.set({ visibleFamilies: families.every((f) => vis.has(f.id)) ? new Set() : allIds() });
     } else if (act === 'trails') store.set({ showTrails: !store.get().showTrails });
@@ -140,9 +181,14 @@ export function createUI(root, store, config = {}) {
     else if (act === 'display') setPop(!pop.classList.contains('is-open'));
     else if (act === 'collapse') {
       setPop(false);
+      setCasc(null);
       store.set({ filtersOpen: false });
     }
   });
+  on(document, 'pointerdown', (e) => {
+    if (openMake && !casc.contains(e.target) && !e.target.closest?.('[data-open]')) setCasc(null);
+  });
+  on(window, 'resize', () => openMake && setCasc(openMake));
   on(fab, 'click', () => store.set({ filtersOpen: true }));
   on(spin, 'input', () => {
     const v = Number(spin.value);
@@ -167,7 +213,8 @@ export function createUI(root, store, config = {}) {
   on(window, 'keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || /^(input|textarea|select)$/i.test(e.target.tagName)) return;
     const k = e.key.toLowerCase();
-    if (k === 'escape' && pop.classList.contains('is-open')) setPop(false);
+    if (k === 'escape' && openMake) setCasc(null);
+    else if (k === 'escape' && pop.classList.contains('is-open')) setPop(false);
     else if (k === 'escape' && store.get().followHex) stopTracking();
     else if (k === 'escape' && store.get().selectedHex) store.set({ selectedHex: null });
     else if (k === 'f') store.set({ filtersOpen: !store.get().filtersOpen });
@@ -202,25 +249,35 @@ export function createUI(root, store, config = {}) {
     let total = 0;
     let shown = 0;
     for (const f of families) {
-      const chip = bar.querySelector(`[data-family="${f.id}"]`);
       const n = counts.get(f.id) || 0;
-      const isOn = vis.has(f.id);
       total += n;
-      if (isOn) shown += n;
-      chip.setAttribute('aria-pressed', String(isOn));
-      chip.classList.toggle('is-empty', n === 0);
-      const c = chip.querySelector('.eg-count');
-      const txt = n.toLocaleString();
-      if (c.textContent !== txt) {
-        c.textContent = txt;
-        bump(c);
+      if (vis.has(f.id)) shown += n;
+    }
+    const sum = (ids) => ids.reduce((t, id) => t + (counts.get(id) || 0), 0);
+    const state = (ids) => {
+      const on = ids.filter((id) => vis.has(id)).length;
+      return on === 0 ? 'off' : on === ids.length ? 'on' : 'some';
+    };
+    for (const el of bar.querySelectorAll('.eg-make')) {
+      const ids = idsWhere((f) => f.make === el.dataset.makeId);
+      const st = state(ids);
+      el.dataset.state = st;
+      el.querySelector('[data-make]').setAttribute('aria-pressed', st === 'off' ? 'false' : st === 'on' ? 'true' : 'mixed');
+      setCount(el.querySelector('.eg-count'), sum(ids));
+    }
+    const everything = families.every((f) => vis.has(f.id));
+    for (const el of bar.querySelectorAll('[data-cat]')) {
+      if (el.dataset.cat === 'all') {
+        el.setAttribute('aria-pressed', String(everything));
+        continue;
       }
+      const ids = idsWhere((f) => f.category === el.dataset.cat);
+      const st = everything ? 'off' : state(ids);   // with everything on, no single size is "picked"
+      el.dataset.state = st;
+      el.setAttribute('aria-pressed', st === 'off' ? 'false' : st === 'on' ? 'true' : 'mixed');
+      setCount(el.querySelector('.eg-count'), sum(ids));
     }
-    for (const g of bar.querySelectorAll('[data-group]')) {
-      const ids = families.filter((f) => f.group === g.dataset.group).map((f) => f.id);
-      const n = ids.filter((id) => vis.has(id)).length;
-      g.dataset.state = n === 0 ? 'off' : n === ids.length ? 'on' : 'some';
-    }
+    renderCasc(s, counts);
     const allOn = families.every((f) => vis.has(f.id));
     $('[data-act="all"]').textContent = allOn ? 'Hide all' : 'Show all';
     $('.eg-shown').innerHTML = allOn
@@ -314,8 +371,41 @@ export function createUI(root, store, config = {}) {
     hud.classList.toggle('is-lost', !ac);
     if (!ac) return;
     const fam = famById.get(ac.family);
-    hud.style.setProperty('--fam', fam ? `var(--fam-${fam.id})` : 'var(--accent)');
+    hud.style.setProperty('--fam', fam ? `var(${fam.color})` : 'var(--accent)');
     hud.querySelector('.eg-hud-body').innerHTML = hudHTML(ac, fam);
+  }
+
+  function setCount(c, n) {
+    const txt = n.toLocaleString();
+    if (c.textContent !== txt) {
+      c.textContent = txt;
+      bump(c);
+    }
+  }
+
+  function familyCounts(s) {
+    const counts = new Map();
+    for (const a of s.aircraft || []) if (!a.onGround) counts.set(a.family, (counts.get(a.family) || 0) + 1);
+    return counts;
+  }
+
+  function renderCasc(s, counts = familyCounts(s)) {
+    if (!openMake) return;
+    const vis = s.visibleFamilies || new Set();
+    for (const row of casc.querySelectorAll('[data-family]')) {
+      const on = vis.has(row.dataset.family);
+      row.dataset.state = on ? 'on' : 'off';
+      row.setAttribute('aria-checked', String(on));
+      setCount(row.querySelector('.eg-count'), counts.get(row.dataset.family) || 0);
+    }
+    for (const row of casc.querySelectorAll('[data-mc]')) {
+      const [make, cat] = row.dataset.mc.split('|');
+      const ids = idsWhere((f) => f.make === make && f.category === cat);
+      const on = ids.filter((id) => vis.has(id)).length;
+      row.dataset.state = on === 0 ? 'off' : on === ids.length ? 'on' : 'some';
+      row.setAttribute('aria-checked', on === 0 ? 'false' : on === ids.length ? 'true' : 'mixed');
+      setCount(row.querySelector('.eg-count'), ids.reduce((t, id) => t + (counts.get(id) || 0), 0));
+    }
   }
 
   function renderDetails(s) {
@@ -333,7 +423,7 @@ export function createUI(root, store, config = {}) {
     const shown = ac || lastAc;
     const fam = famById.get(shown?.family);
     panel.classList.toggle('is-lost', !ac);
-    panel.style.setProperty('--fam', fam ? `var(--fam-${fam.id})` : 'var(--accent)');
+    panel.style.setProperty('--fam', fam ? `var(${fam.color})` : 'var(--accent)');
     panel.querySelector('.eg-details-body').innerHTML = shown
       ? detailsHTML(shown, fam, !ac, s.followHex === hex)
       : `<p class="eg-empty">This aircraft is no longer reporting. It has most likely landed or left receiver coverage.</p>`;
@@ -379,16 +469,8 @@ export function createUI(root, store, config = {}) {
 
 // ---- templates --------------------------------------------------------------
 function template(families, spinMax) {
-  const groups = [...new Set(families.map((f) => f.group))];
-  const chip = (f) => `
-    <button class="eg-chip" type="button" data-family="${esc(f.id)}" aria-pressed="true"
-      style="--fam: var(--fam-${esc(f.id)}); --icon: url('${esc(f.icon)}')"
-      title="${esc(f.name)} (${esc(f.types.join(', '))})&#10;Shift-click to show only this model">
-      <span class="eg-glyph" aria-hidden="true"></span>
-      <span class="eg-chip-name">${esc(f.short)}</span>
-      <span class="eg-count">0</span>
-    </button>`;
-
+  const makes = MAKES.filter((m) => families.some((f) => f.make === m.id));
+  const cats = CATEGORIES.filter((c) => families.some((f) => f.category === c.id));
   return `
   <div class="eg-bar" role="toolbar" aria-label="Globe filters">
     <div class="eg-bar-inner">
@@ -425,14 +507,29 @@ function template(families, spinMax) {
       </div>
 
       <div class="eg-models">
-        ${groups.map((g) => `
-          <div class="eg-grp" style="--bu: var(--bu-${esc(g.toLowerCase())}, var(--accent))">
-            <button class="eg-grp-label" type="button" data-group="${esc(g)}" title="Show or hide all ${esc(g.toLowerCase())} aircraft">${esc(g)}</button>
-            <div class="eg-chips">${families.filter((f) => f.group === g).map(chip).join('')}</div>
-          </div>`).join('')}
+        <div class="eg-cats" role="group" aria-label="Filter by size">
+          <span class="eg-grp-label eg-row-label">Size</span>
+          <button class="eg-cat" type="button" data-cat="all" aria-pressed="true">All sizes</button>
+          ${cats.map((c) => `
+            <button class="eg-cat" type="button" data-cat="${esc(c.id)}" aria-pressed="false" title="Show only ${esc(c.label.toLowerCase())} jets, then click more sizes to add them. Shift-click to show only this size.">
+              <span>${esc(c.label)}</span><span class="eg-count">0</span>
+            </button>`).join('')}
+        </div>
+        <div class="eg-makes" role="group" aria-label="Filter by make">
+          <span class="eg-grp-label eg-row-label">Make</span>
+          ${makes.map((m) => `
+            <div class="eg-make" data-make-id="${esc(m.id)}" style="--c: var(--make-${esc(m.id)})">
+              <button class="eg-make-btn" type="button" data-make="${esc(m.id)}" aria-pressed="true" title="Show or hide every ${esc(m.label)} jet">
+                <span class="eg-check" aria-hidden="true"></span><span>${esc(m.label)}</span><span class="eg-count">0</span>
+              </button>
+              <button class="eg-make-open" type="button" data-open="${esc(m.id)}" aria-expanded="false" aria-haspopup="true" aria-label="${esc(m.label)}: choose sizes and models">${ICONS.chevronUp}</button>
+            </div>`).join('')}
+        </div>
       </div>
     </div>
   </div>
+
+  <div class="eg-casc" role="dialog" aria-label="Sizes and models" inert></div>
 
   <button class="eg-fab" type="button" title="Show filters (F)" aria-label="Show filters">
     ${ICONS.sliders}<span>Filters</span><span class="eg-fab-count"></span>
@@ -516,7 +613,7 @@ function detailsHTML(a, fam, lost, tracking) {
         <span class="eg-glyph" style="--icon: url('${esc(fam?.icon || '')}'); --rot: ${a.track ?? 0}deg"></span>
       </div>
       <div class="eg-d-titles">
-        <p class="eg-d-kicker">${esc(typeName(a.typeCode) || fam?.name || 'Business jet')}</p>
+        <p class="eg-d-kicker">${esc([typeName(a.typeCode) || fam?.name, fam && catOf(fam.category)].filter(Boolean).join(' · ') || 'Business jet')}</p>
         <h2 class="eg-d-title">${esc(title)}</h2>
         ${sub ? `<p class="eg-d-sub">${sub}</p>` : ''}
       </div>
@@ -577,4 +674,28 @@ function bump(el) {
 }
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+const makeOf = (id) => MAKES.find((m) => m.id === id)?.label || '';
+const catOf = (id) => CATEGORIES.find((c) => c.id === id)?.label || '';
+
+/** The make's cascade: each size it builds, then that size's models. */
+function cascTemplate(make, families, makeLabel) {
+  const mine = families.filter((f) => f.make === make);
+  const cats = CATEGORIES.filter((c) => mine.some((f) => f.category === c.id));
+  return `
+    <p class="eg-casc-title">${esc(makeLabel)}</p>
+    ${cats.map((c) => `
+      <div class="eg-casc-cat">
+        <button class="eg-row eg-row-cat" type="button" role="checkbox" aria-checked="true" data-mc="${esc(make)}|${esc(c.id)}">
+          <span class="eg-check" aria-hidden="true"></span><span class="eg-row-name">${esc(c.label)}</span><span class="eg-count">0</span>
+        </button>
+        ${mine.filter((f) => f.category === c.id).map((f) => `
+          <button class="eg-row eg-row-model" type="button" role="checkbox" aria-checked="true" data-family="${esc(f.id)}"
+            title="${esc(f.name)} (${esc(f.types.join(', '))}). Shift-click to show only this model.">
+            <span class="eg-check" aria-hidden="true"></span>
+            <span class="eg-glyph" aria-hidden="true" style="--icon: url('${esc(f.icon)}')"></span>
+            <span class="eg-row-name">${esc(f.name)}</span><span class="eg-count">0</span>
+          </button>`).join('')}
+      </div>`).join('')}`;
 }

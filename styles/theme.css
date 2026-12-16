@@ -1,6 +1,6 @@
 /* Theme tokens. A neutral look that belongs to no manufacturer: midnight navy and slate,
-   with a cool sky-blue accent. Each manufacturer gets one hue (the --bu-* tokens) and each
-   family a shade of it (--fam-*), so the globe reads by maker first and model second.
+   with a cool sky-blue accent. Each make gets one hue (the --make-* tokens): planes, filters
+   and the details panel all use it, so the globe reads by make at a glance.
    Type: Archivo (variable width) for titles and body, JetBrains Mono for numbers. */
 :root {
   /* Palette */
@@ -24,13 +24,17 @@
   --brand-bright: #4d86ff;
   --brand-glow: rgba(77, 134, 255, 0.45);
 
-  /* Manufacturer colours (filter groups). */
-  --bu-textron: #f4b740;
-  --bu-bombardier: #ff7a6b;
-  --bu-gulfstream: #5ec8f2;
-  --bu-dassault: #b9a2ff;
-  --bu-embraer: #3fd6b4;
-  --bu-other: #d4dbe6;
+  /* Make colours. */
+  --make-bombardier: #ff7a6b;
+  --make-cessna: #f4b740;
+  --make-dassault: #b9a2ff;
+  --make-embraer: #3fd6b4;
+  --make-gulfstream: #5ec8f2;
+  --make-hawker: #ff9f43;
+  --make-honda: #ff7eb6;
+  --make-pilatus: #eef2f7;
+  --make-cirrus: #9fdc5a;
+  --make-other: #9aa6b8;
 
   --font-sans: 'Archivo', Arial, sans-serif;
   --font-display: 'Archivo', Arial Narrow, Arial, sans-serif;
@@ -44,25 +48,6 @@
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --dur: 280ms;
 
-  /* Aircraft colour = manufacturer; a shade step per family within it. */
-  --fam-citation: #f4b740;
-  --fam-citationmid: #ffd27a;
-  --fam-hawker: #d99a1e;
-  --fam-learjet: #ff9d91;
-  --fam-challenger: #ff7a6b;
-  --fam-global: #e8544a;
-  --fam-gulfstreammid: #9adcf7;
-  --fam-gulfstream: #5ec8f2;
-  --fam-gulfstreamulr: #2fa6dc;
-  --fam-falcon: #b9a2ff;
-  --fam-phenom100: #8ff0d8;
-  --fam-phenom300: #3fd6b4;
-  --fam-praetor: #22b897;
-  --fam-legacy: #149a7d;
-  --fam-pc24: #eef2f7;
-  --fam-hondajet: #c3ccd9;
-  --fam-vlj: #9aa6b8;
-  --fam-classic: #7d899c;
 }
 
 :root,
@@ -114,32 +99,17 @@
   --trail-end: rgba(31, 111, 224, 0.9);
   --trail-lilac: #c27a00;
 
-  --bu-textron: #b7800c;
-  --bu-bombardier: #d6453a;
-  --bu-gulfstream: #1b88bf;
-  --bu-dassault: #6c4fd8;
-  --bu-embraer: #0f9d7f;
-  --bu-other: #5f6b7d;
+  --make-bombardier: #d6453a;
+  --make-cessna: #b7800c;
+  --make-dassault: #6c4fd8;
+  --make-embraer: #0f9d7f;
+  --make-gulfstream: #1b88bf;
+  --make-hawker: #c9620a;
+  --make-honda: #c43d7c;
+  --make-pilatus: #44505f;
+  --make-cirrus: #4f8a14;
+  --make-other: #7d899c;
 
-  /* Pale shades need depth to read on white. */
-  --fam-citation: #b7800c;
-  --fam-citationmid: #9a6a00;
-  --fam-hawker: #c98a10;
-  --fam-learjet: #e0604f;
-  --fam-challenger: #d6453a;
-  --fam-global: #a92f26;
-  --fam-gulfstreammid: #3aa3d6;
-  --fam-gulfstream: #1b88bf;
-  --fam-gulfstreamulr: #0f6a98;
-  --fam-falcon: #6c4fd8;
-  --fam-phenom100: #19b08f;
-  --fam-phenom300: #0f9d7f;
-  --fam-praetor: #0b8269;
-  --fam-legacy: #086652;
-  --fam-pc24: #44505f;
-  --fam-hondajet: #5f6b7d;
-  --fam-vlj: #788499;
-  --fam-classic: #8d97a8;
 }
 
 @media (prefers-reduced-motion: reduce) {

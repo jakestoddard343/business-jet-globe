@@ -5,8 +5,10 @@ display and a public website. Static site, no build step, hosted on Vercel.
 
 Covers purpose-built business jets from Textron (Citation, Hawker, Beechjet), Bombardier
 (Learjet, Challenger, Global), Gulfstream, Dassault (Falcon), Embraer (Phenom, Praetor,
-Legacy), Pilatus, Honda, Cirrus, Eclipse and others: 85 ICAO type codes in
-[`src/shared/models.js`](src/shared/models.js). Airliners and airliner-based bizliners
+Legacy), Pilatus, Honda, Cirrus, Eclipse and others: 86 ICAO type codes in 54 models,
+organised make → size category → model in [`src/shared/models.js`](src/shared/models.js).
+The filter bar follows the same tree: a size row (very light to ultra-long-range) that
+works across every make, and a check per make whose chevron opens its sizes and models. Airliners and airliner-based bizliners
 (BBJ, ACJ, Lineage) are left out, as is anything adsb.lol flags as military and any jet
 on the ground.
 

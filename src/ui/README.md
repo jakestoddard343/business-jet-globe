@@ -4,7 +4,7 @@
 the aircraft details panel. It only reads and writes the store keys in CONTRACT.md.
 
 - **Filter bar.** One chip per family from `models.js`, grouped by business unit, with the model
-  icon (`assets/icons/<icon>.svg` as a CSS mask, tinted with `--fam-<id>`) and a live airborne count.
+  icon (`assets/icons/<icon>.svg` as a CSS mask, tinted with its make colour (`--make-<make>`)) and a live airborne count.
   Click toggles a model, Shift or Alt click shows only that model, the group label toggles a whole
   business unit, "Hide all / Show all" flips everything.
 - **Flight lines** toggle writes `showTrails`.
