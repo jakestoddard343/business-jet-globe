@@ -1,10 +1,11 @@
 // Per-aircraft lookups for the details panel, fetched when a jet is selected and cached.
 //  - Owner: data/owners/<first 3 hex chars>.json, built weekly from the FAA registry
 //    (US-registered jets only; individuals appear as "Private owner").
-//  - Departure: /api/flight, which finds where the current leg began and the nearest airport.
+//  - Departure and arrival: /api/flight, which finds where the current leg began and the
+//    nearest airport, and guesses the arrival airport while the jet is descending.
 const shards = new Map();      // prefix → Promise<object|null>
 const flights = new Map();     // hex → { at, promise }
-const FLIGHT_TTL_MS = 10 * 60_000;
+const FLIGHT_TTL_MS = 100_000;  // the arrival guess changes as the jet descends
 
 /** @returns {Promise<{o:string, c?:string, s?:string, f?:boolean}|null>} */
 export function ownerFor(hex) {
@@ -16,12 +17,12 @@ export function ownerFor(hex) {
   return shards.get(prefix).then((shard) => shard?.[hex] ?? null);
 }
 
-/** @returns {Promise<{code, iata, name, city, country, departedAt}|null>} */
-export function departureFor(hex, apiBase = '') {
+/** @returns {Promise<{departure: object|null, arrival: object|null, destinations: object[]}>} */
+export function flightFor(hex, apiBase = '', type = '') {
   const hit = flights.get(hex);
   if (hit && Date.now() - hit.at < FLIGHT_TTL_MS) return hit.promise;
-  const promise = getJson(`${apiBase.replace(/\/$/, '')}/api/flight?hex=${encodeURIComponent(hex)}`)
-    .then((r) => r?.departure ?? null)
+  const promise = getJson(`${apiBase.replace(/\/$/, '')}/api/flight?hex=${encodeURIComponent(hex)}&type=${encodeURIComponent(type || '')}`)
+    .then((r) => ({ departure: r?.departure ?? null, arrival: r?.arrival ?? null, destinations: r?.destinations ?? [] }))
     .catch(() => null);
   flights.set(hex, { at: Date.now(), promise });
   if (flights.size > 300) flights.delete(flights.keys().next().value);

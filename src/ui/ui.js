@@ -3,7 +3,7 @@
 import { FAMILIES, MAKES, CATEGORIES, typeName } from '../shared/models.js';
 import { ICONS } from './icons.js';
 import { photoFor } from './photos.js';
-import { ownerFor, departureFor } from './lookups.js';
+import { ownerFor, flightFor } from './lookups.js';
 
 const EMERGENCY = { '7500': 'Hijack', '7600': 'Radio failure', '7700': 'General emergency' };
 // Short chip labels; the full label from models.js is used in tooltips and the details panel.
@@ -346,19 +346,27 @@ export function createUI(root, store, config = {}) {
     });
   }
 
-  // Owner and departure arrive after the panel opens; `extras` holds them for the shown jet.
+  // Owner, departure and arrival arrive after the panel opens; `extras` holds them for the
+  // shown jet. The flight lookup repeats every two minutes so the arrival guess shows up once
+  // the jet starts descending.
   let extras = {};
+  let flightTimer;
   function loadExtras(ac) {
     const hex = ac.hex;
-    extras = { hex, owner: 'loading', departure: 'loading' };
-    const apply = (key) => (value) => {
+    extras = { hex, owner: 'loading', departure: 'loading', arrival: null, destinations: [] };
+    const render = () => renderDetails(store.get());
+    ownerFor(hex).then((o) => { if (extras.hex === hex) { extras.owner = o; render(); } });
+    clearInterval(flightTimer);
+    if (ac.onGround) { extras.departure = null; return; }
+    const loadFlight = () => flightFor(hex, config.apiBase || '', ac.typeCode).then((f) => {
       if (extras.hex !== hex) return;
-      extras[key] = value;
-      renderDetails(store.get());
-    };
-    ownerFor(hex).then(apply('owner'));
-    if (ac.onGround) extras.departure = null;
-    else departureFor(hex, config.apiBase || '').then(apply('departure'));
+      if (f?.departure || extras.departure === 'loading') extras.departure = f?.departure ?? null;
+      extras.arrival = f?.arrival ?? null;
+      extras.destinations = f?.destinations ?? [];
+      render();
+    });
+    loadFlight();
+    flightTimer = setInterval(() => (extras.hex === hex && shownHex === hex ? loadFlight() : clearInterval(flightTimer)), 120_000);
   }
 
   let shownHex = null;
@@ -618,7 +626,7 @@ function detailsHTML(a, fam, lost, tracking, extras = {}) {
   const title = a.callsign || a.registration || a.hex.toUpperCase();
   const sub = [a.operator, a.callsign && a.registration].filter(Boolean).map(esc).join(' · ');
   // From: the published route when adsb.lol knows one, else the airport where this leg began.
-  // To: only from a published route; business jets don't broadcast a destination.
+  // To: the published route, else the top guess from the flight path, with its chance.
   const routeFrom = a.route?.airports?.[0];
   const routeTo = a.route?.airports?.[a.route.airports.length - 1];
   const dep = extras.departure && extras.departure !== 'loading' ? extras.departure : null;
@@ -626,8 +634,10 @@ function detailsHTML(a, fam, lost, tracking, extras = {}) {
     ? { code: a.origin, place: routeFrom.city || routeFrom.name, title: routeFrom.name }
     : dep ? { code: dep.iata || dep.code, place: dep.city || dep.name, title: `${dep.name}${dep.departedAt ? `, departed ${clock(dep.departedAt)}` : ''}` }
     : { code: extras.departure === 'loading' ? '…' : '—', place: extras.departure === 'loading' ? 'Finding' : 'Unknown' };
+  const arr = extras.arrival;
   const to = routeTo
     ? { code: a.destination, place: routeTo.city || routeTo.name, title: routeTo.name }
+    : arr ? { code: arr.iata || arr.code, place: `${arr.p}% · ${arr.city || arr.name}`, title: `${arr.name}: best guess from the flight path, ${Math.round(arr.distanceKm / 1.852)} nm ahead` }
     : { code: '—', place: 'Not broadcast' };
   const apt = (label, p, cls = '') => `
     <span class="eg-apt ${cls}" title="${esc(p.title || '')}"><small>${label}</small>${esc(p.code || '—')}<span class="eg-apt-place">${esc(p.place || '')}</span></span>`;
@@ -635,8 +645,22 @@ function detailsHTML(a, fam, lost, tracking, extras = {}) {
     <div class="eg-route">
       ${apt('From', from)}
       <span class="eg-route-line" aria-hidden="true"><i></i><span class="eg-route-plane">${ICONS.plane}</span></span>
-      ${apt('To', to, 'eg-apt-to')}
+      ${apt(routeTo || !arr ? 'To' : 'Likely to', to, 'eg-apt-to')}
     </div>`;
+  // Ranked guesses from the flight path, shown only when no published route names the arrival.
+  const guesses = !routeTo && !a.onGround && extras.destinations?.length ? `
+    <div class="eg-guess">
+      <p class="eg-guess-head">Possible destinations <span>· from the flight path</span></p>
+      <ol>${extras.destinations.map((d) => `
+        <li title="${esc(d.name)}${d.nearby ? ` (this airport ${d.pAirport}%, plus ${d.nearby} nearby)` : ''}">
+          <b>${esc(d.iata || d.code)}</b>
+          <span class="eg-guess-place">${esc(d.city || d.name)}${d.nearby ? ` <small>+${d.nearby} nearby</small>` : ''}</span>
+          <span class="eg-guess-dist">${Math.round(d.distanceKm / 1.852).toLocaleString()} nm</span>
+          <span class="eg-guess-bar" style="--p:${Math.min(100, d.p)}%"><i></i></span>
+          <span class="eg-guess-p">${d.p}%</span>
+        </li>`).join('')}
+      </ol>
+    </div>` : '';
   const ow = extras.owner;
   const owner = a.private ? 'Withheld at the owner\'s request'
     : ow === 'loading' ? '…'
@@ -656,6 +680,7 @@ function detailsHTML(a, fam, lost, tracking, extras = {}) {
     ${lost ? `<p class="eg-alert eg-alert-muted">Signal lost. Showing the last known position.</p>` : ''}
     ${emerg ? `<p class="eg-alert" role="alert">Squawk ${esc(a.squawk)} · ${emerg}</p>` : ''}
     ${route}
+    ${guesses}
     <button class="eg-track-btn" type="button" data-act="${tracking ? 'untrack' : 'track'}" aria-pressed="${tracking}"${lost ? ' disabled' : ''}>
       <span class="eg-track-ic" aria-hidden="true">${ICONS.target}</span>
       <span>${tracking ? 'Stop tracking' : 'Track aircraft'}</span>
