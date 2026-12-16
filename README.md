@@ -28,6 +28,13 @@ The details panel shows, for the selected jet:
   type's range less the distance already flown, a broad prior on trip length, and airport size
   (with a hand-made list of busy business-jet airports). Airports within 60 km of each other
   count as one area. The percentages are a heuristic ranking, not a calibrated forecast.
+- **Landing history**: `.github/workflows/history.yml` runs daily and adds the previous day's
+  business-jet landings from adsb.lol's public archive (adsblol/globe_history_YYYY) to
+  `data/history/` with `scripts/build_history.py`: per jet, the airports it landed at and its
+  origin→destination pairs, plus landings per airport for all jets. The destination guesses
+  weigh each jet's own habits heavily, and use the per-airport counts in place of the
+  hand-made list of busy airports. LADD and privacy-address jets count towards the airport
+  totals only. Backfill with "Run workflow" and a number of days.
 - **Registered owner**: US-registered jets only, from `data/owners/`, which
   `.github/workflows/owners.yml` rebuilds weekly from the FAA registry. People registered as
   individuals show as "Private owner", and jets on the FAA's LADD list or using a privacy

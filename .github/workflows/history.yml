@@ -1,0 +1,57 @@
+name: History
+
+# Daily: add yesterday's business-jet landings to data/history/ from adsb.lol's public
+# archive (github.com/adsblol/globe_history_YYYY, one release per day, split tar). The
+# destination guesses in api/flight.js read these files. A change is committed to main,
+# which redeploys the site. Run it by hand with "days" to backfill.
+on:
+  schedule:
+    - cron: '23 8 * * *'   # 08:23 UTC; the day's release is usually up by 04:00 UTC
+  workflow_dispatch:
+    inputs:
+      days:
+        description: 'How many past days to add (1 = yesterday)'
+        default: '1'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: history
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Add each day
+        run: |
+          days="${{ github.event.inputs.days || '1' }}"
+          for n in $(seq "$days" -1 1); do
+            day=$(date -u -d "-$n day" +%Y.%m.%d)
+            if grep -q "\"${day//./-}\"" data/history/meta.json 2>/dev/null; then echo "$day already counted"; continue; fi
+            repo="adsblol/globe_history_${day:0:4}"
+            # prod and staging both carry the day; use whichever archive is larger.
+            best=""; best_size=0
+            for flavour in prod staging; do
+              size=$(gh api "repos/$repo/releases/tags/v$day-planes-readsb-$flavour-0" --jq '[.assets[].size] | add // 0' 2>/dev/null || echo 0)
+              if [ "${size:-0}" -gt "$best_size" ]; then best=$flavour; best_size=$size; fi
+            done
+            if [ -z "$best" ]; then echo "No archive for $day yet"; continue; fi
+            echo "$day: $best, $((best_size / 1000000)) MB"
+            gh api "repos/$repo/releases/tags/v$day-planes-readsb-$best-0" \
+              --jq '.assets[] | select(.name | test("\\.tar\\.[a-z]+$")) | .browser_download_url' | sort > urls.txt
+            for u in $(cat urls.txt); do curl -fsSL --retry 3 "$u"; done | python3 scripts/build_history.py "$day"
+          done
+      - name: Commit if changed
+        run: |
+          git add data/history
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "History: add business-jet landings"
+          git pull --rebase -q && git push
