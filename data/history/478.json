@@ -1,1 +1,1 @@
-{"478e3f":{"a":{"ENBO":3,"ENTC":2},"r":{"ENTC>ENBO":2,"ENBO>ENTC":2},"d":"2026-12-17"}}
+{"478e3f":{"a":{"ENBO":3,"ENTC":2,"ENGM":2,"ENBR":1},"r":{"ENTC>ENBO":2,"ENBO>ENTC":2,"ENTC>ENGM":1,"ENGM>ENBR":1,"ENBR>ENGM":1},"d":"2026-12-18"}}
