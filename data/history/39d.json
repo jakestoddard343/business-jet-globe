@@ -1,1 +1,1 @@
-{"39d339":{"a":{"LFOT":2,"LFPB":1},"r":{"LFST>LFPB":1,"LFST>LFOT":1},"d":"2026-12-18"},"39d569":{"a":{"LEMD":1},"r":{"ELLX>LEMD":1},"d":"2026-12-16"}}
+{"39d339":{"a":{"LFOT":2,"LFPB":2,"LFLY":2},"r":{"LFST>LFPB":1,"LFST>LFOT":1,"LFST>LFLY":1,"LFLY>LFPB":1,"LFPB>LFLY":1},"d":"2026-12-20"},"39d569":{"a":{"LEMD":1},"r":{"ELLX>LEMD":1},"d":"2026-12-16"}}

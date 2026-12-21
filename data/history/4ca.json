@@ -1,1 +1,1 @@
-{"4ca59b":{"a":{"LFSB":1},"r":{"LMML>LFSB":1},"d":"2026-12-19"},"4cab3d":{"a":{"EGCC":1},"r":{"EGNR>EGCC":1},"d":"2026-12-18"},"4caee3":{"a":{"LIRQ":1,"LFSB":1},"r":{"LIPX>LIRQ":1,"LIRQ>LFSB":1},"d":"2026-12-16"}}
+{"4ca59b":{"a":{"LFSB":1},"r":{"LMML>LFSB":1},"d":"2026-12-19"},"4cab3d":{"a":{"EGCC":1},"r":{"EGNR>EGCC":1},"d":"2026-12-18"},"4caee3":{"a":{"LIRQ":1,"LFSB":1,"EGGW":1,"EGBJ":1},"r":{"LIPX>LIRQ":1,"LIRQ>LFSB":1,"EGHQ>EGGW":1,"EGGW>EGBJ":1},"d":"2026-12-20"}}
