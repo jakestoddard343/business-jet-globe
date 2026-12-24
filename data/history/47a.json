@@ -1,1 +1,1 @@
-{"47a48c":{"a":{"ENGM":1},"r":{"ENTC>ENGM":1},"d":"2026-12-22"}}
+{"47a48c":{"a":{"ENGM":4,"ENVA":1,"ENZV":1},"r":{"ENTC>ENGM":1,"ENGM>ENVA":1,"ENVA>ENGM":1,"ENGM>ENZV":1,"ENZV>ENGM":1},"d":"2026-12-23"}}
